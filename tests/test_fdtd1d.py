@@ -227,3 +227,13 @@ def test_fdtd_rejects_memory_budget_before_allocating_field_history():
 
     with pytest.raises(ResourceLimitExceeded, match="memory"):
         simulate_fdtd_1d(_config(), execution_budget=ExecutionBudget(max_memory_bytes=100))
+
+def test_fdtd_cancellation_is_checked_before_first_timestep():
+    from aurora.engines.runtime import CancellationToken, ExecutionBudget, SimulationCancelled
+
+    token = CancellationToken()
+    token.cancel()
+    with pytest.raises(SimulationCancelled, match="cancelled"):
+        simulate_fdtd_1d(
+            _config(), execution_budget=ExecutionBudget(cancellation_token=token)
+        )
