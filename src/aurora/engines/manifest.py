@@ -206,7 +206,7 @@ def fdtd2d_tmz_manifest() -> SolverManifest:
                      ("source_center_time", "s"), ("source_width", "s"),
                      ("source_amplitude", "V/m"), ("epsilon_r", "1"), ("mu_r", "1")),
         output_units=(("electric_z", "V/m"), ("magnetic_x", "A/m"),
-                      ("magnetic_y", "A/m"), ("discrete_energy", "J")),
+                      ("magnetic_y", "A/m"), ("discrete_energy", "J/m")),
         assumptions=("Homogeneous isotropic lossless medium.",
                      "TMz polarization on a 2D Yee grid.",
                      "Perfect-electric-conductor outer boundary."),
