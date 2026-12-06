@@ -45,8 +45,11 @@ def run_case(samples: int, noise: float, repeats: int, seed: int) -> dict[str, o
         "samples": samples,
         "repeats": repeats,
         "median_runtime_seconds": float(np.median(durations)),
+        "runtime_p95_seconds": float(np.percentile(durations, 95)),
         "median_test_rmse": float(np.median(test_rmse)),
+        "test_rmse_interval_95_percentile": [float(v) for v in np.percentile(test_rmse, [2.5, 97.5])],
         "median_test_r2": float(np.median(test_r2)),
+        "test_r2_interval_95_percentile": [float(v) for v in np.percentile(test_r2, [2.5, 97.5])],
         "median_selected_terms": float(np.median(term_counts)),
     }
 
