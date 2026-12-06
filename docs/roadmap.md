@@ -33,7 +33,7 @@
 - [ ] Automated benchmark report generation
 - [ ] Verified source/license validation
 - [x] Numeric CSV ingestion with exact-file SHA-256 fingerprint
-- [ ] Integration of transformations with ingestion and experiment manifests
+- [x] Integration of transformations with ingestion and experiment manifests
 
 ## M0.4 — Simulation adapters
 - [ ] Solver plugin manifest and compatibility checks
