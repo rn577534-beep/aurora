@@ -34,5 +34,5 @@ scientific novelty.
 
 Before using AURORA for research claims, add independent real datasets with
 documented provenance and licenses, grouped/time-aware splits where appropriate,
-uncertainty intervals across seeds, unit-aware evaluation, baseline comparisons,
+uncertainty intervals across seeds (the harness now reports percentile ranges), unit-aware evaluation, baseline comparisons,
 and expert-reviewed falsification tests.
