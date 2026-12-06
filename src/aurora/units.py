@@ -99,6 +99,8 @@ def normalize_to_si(
 ) -> float | NDArray[np.float64]:
     """Normalize a supported quantity to its coherent SI unit."""
     source = get_unit(unit)
+    if unit in {"deg", "rad"}:
+        return convert_value(value, from_unit=unit, to_unit="rad")
     si_symbol = {
         _dim(length=1): "m",
         _dim(time=1): "s",
