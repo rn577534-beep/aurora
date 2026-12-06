@@ -33,6 +33,7 @@ _DIMENSIONLESS = Dimension.dimensionless()
 _UNITS = {
     "1": Unit("1", 1.0, _DIMENSIONLESS),
     "m": Unit("m", 1.0, _dim(length=1)),
+    "m/s": Unit("m/s", 1.0, _dim(length=1, time=-1)),
     "cm": Unit("cm", 1e-2, _dim(length=1)),
     "mm": Unit("mm", 1e-3, _dim(length=1)),
     "um": Unit("um", 1e-6, _dim(length=1)),
@@ -53,6 +54,7 @@ _UNITS = {
     "MHz": Unit("MHz", 1e6, _dim(time=-1)),
     "GHz": Unit("GHz", 1e9, _dim(time=-1)),
     "rad": Unit("rad", 1.0, _DIMENSIONLESS),
+    "deg": Unit("deg", np.pi / 180.0, _DIMENSIONLESS),
     "V": Unit("V", 1.0, _dim(mass=1, length=2, time=-3, current=-1)),
     "mV": Unit("mV", 1e-3, _dim(mass=1, length=2, time=-3, current=-1)),
     "V/m": Unit("V/m", 1.0, _dim(mass=1, length=1, time=-3, current=-1)),
@@ -100,6 +102,7 @@ def normalize_to_si(
     si_symbol = {
         _dim(length=1): "m",
         _dim(time=1): "s",
+        _dim(length=1, time=-1): "m/s",
         _dim(mass=1): "kg",
         _dim(current=1): "A",
         _dim(time=-1): "Hz",
