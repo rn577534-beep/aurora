@@ -156,3 +156,34 @@ def paraxial_optics_manifest() -> SolverManifest:
                      "Ideal thin lenses and homogeneous free-space propagation.",
                      "Gaussian beam in air; wavelength is vacuum wavelength."),
     )
+
+
+class SolverCatalog:
+    """Registry of solver manifests with duplicate-safe lookup and task matching."""
+
+    def __init__(self) -> None:
+        self._manifests: dict[str, SolverManifest] = {}
+
+    def register(self, manifest: SolverManifest) -> None:
+        if manifest.name in self._manifests:
+            raise ValueError(f"solver manifest already registered: {manifest.name}")
+        self._manifests[manifest.name] = manifest
+
+    def get(self, name: str) -> SolverManifest:
+        try:
+            return self._manifests[name]
+        except KeyError as exc:
+            raise KeyError(f"unknown solver manifest: {name}") from exc
+
+    def list_solvers(self) -> list[dict[str, str]]:
+        return [
+            {"name": item.name, "version": item.version, "domain": item.domain}
+            for item in sorted(self._manifests.values(), key=lambda item: item.name)
+        ]
+
+    def compatible_solvers(self, request: SolverRequest) -> list[tuple[str, CompatibilityReport]]:
+        """Return every registered solver's report, including incompatible results."""
+        return [
+            (manifest.name, check_solver_compatibility(manifest, request))
+            for manifest in sorted(self._manifests.values(), key=lambda item: item.name)
+        ]
