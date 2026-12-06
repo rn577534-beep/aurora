@@ -67,6 +67,9 @@ class FDTD1DResult:
 
     Electric samples are at integer time steps and grid nodes. Magnetic samples
     are at half time steps and spatial midpoints; their array shapes therefore differ.
+    `discrete_energy` is a same-step diagnostic. `yee_modified_energy` is the
+    cross-time leapfrog invariant for source-free evolution; it is not expected
+    to remain constant while the soft source is injecting energy.
     """
 
     x_electric: NDArray[np.float64]
@@ -92,7 +95,9 @@ def simulate_fdtd_1d(
 
     Optional initial fields are sampled at t=0 (electric nodes) and t=-dt/2
     (magnetic midpoints), respectively. Supplying zero source amplitude gives
-    a source-free evolution suitable for conservation diagnostics.
+    a source-free evolution suitable for conservation diagnostics. The returned
+    `yee_modified_energy` is the leapfrog cross-time invariant, not the naive
+    same-time sum of squared field magnitudes.
     """
     eps = EPSILON_0 * config.epsilon_r
     mu = MU_0 * config.mu_r
