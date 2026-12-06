@@ -28,6 +28,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] First paraxial Gaussian-beam optics engine (ABCD matrices)
 - [x] Sequential transformation audit trail with content-digest chaining
 - [x] Per-dataset evaluation with macro and worst-case reporting
+- [x] One-dimensional Yee-grid FDTD electromagnetic wave solver with CFL stability check
 - [ ] Independent real-data benchmarks with verified provenance
 
 The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
@@ -197,7 +198,7 @@ Finite-difference derivative estimates can be noisy; use measured derivatives or
 
 `ParaxialOpticsEngine` composes ideal free-space and thin-lens ABCD matrices and transforms Gaussian-beam q parameters. All lengths and wavelengths are in metres. It is a real, tested first-order optics model under explicit scalar paraxial assumptions—not a full Maxwell/FDTD solver. It omits apertures, aberrations, polarization, dispersion, and non-paraxial effects.
 
-### Dataset and experiment provenance
+### One-dimensional FDTD electromagnetics\n\n\`simulate_fdtd_1d\` implements a 1D Yee staggered-grid update for transverse fields in a homogeneous, lossless medium with perfect-electric-conductor end walls and a soft Gaussian pulse source. The configuration rejects Courant numbers above 1. Electric and magnetic arrays are staggered in both space and time. This is a narrow 1D numerical solver, not a general 2D/3D Maxwell engine; absorbing boundaries, material interfaces, conductivity, and dispersive media are not implemented.\n\n### Dataset and experiment provenance
 
 `DatasetRecord` requires a source URI, declared license, retrieval timestamp, and SHA-256 digest. `ExperimentRecord` stores engine/version, dataset identifiers, run configuration, and a stable configuration hash. These records improve traceability but do not independently verify a source's authenticity or license.
 
