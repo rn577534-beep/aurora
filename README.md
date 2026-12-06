@@ -26,9 +26,11 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Evidence derivation graph with declared source-independence groups
 - [x] Pre-registered held-out falsification checks
 - [x] First paraxial Gaussian-beam optics engine (ABCD matrices)
+- [x] Sequential transformation audit trail with content-digest chaining
+- [x] Per-dataset evaluation with macro and worst-case reporting
 - [ ] Independent real-data benchmarks with verified provenance
 
-Latest GitHub Actions run: **57 tests passed and Ruff passed**. These software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
+The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
 
 ## Design principles
 
@@ -97,6 +99,38 @@ ranking = compare_candidates(
 
 Residual checks are descriptive. AICc uses an independent Gaussian-error likelihood approximation and should not be used uncritically for correlated, heteroscedastic, non-Gaussian, or otherwise structured errors. Candidate rankings are not proof of physical validity.
 
+### Evaluate across separate datasets
+
+```python
+from aurora.multi_dataset import DatasetEvaluation, evaluate_across_datasets
+
+report = evaluate_across_datasets([
+    DatasetEvaluation("lab-a", observed_a, predicted_a, independence_group="study-a"),
+    DatasetEvaluation("lab-b", observed_b, predicted_b, independence_group="study-b"),
+])
+print(report.to_dict())
+```
+
+Each dataset is scored separately; the report includes equal-weight macro RMSE, the worst-performing dataset, per-dataset sample counts, and declared independence groups. It does not pool rows. Independence labels are user-supplied metadata, not verified facts.
+
+### Audit data transformations
+
+```python
+from aurora.audit import TransformationAuditTrail, TransformationRecord
+
+trail = TransformationAuditTrail(initial_dataset_sha256)
+trail.append(TransformationRecord(
+    operation="unit_conversion",
+    input_sha256=initial_dataset_sha256,
+    output_sha256=converted_dataset_sha256,
+    parameters={"factor": 1000},
+    code_reference="analysis.convert_units:v1",
+))
+assert trail.verify()
+```
+
+The caller computes the exact input/output digests and records each step in sequence. The chain detects missing or disconnected records, but cannot prove that the declared operation was actually performed or that its implementation is scientifically appropriate.
+
 ### Conditional coefficient uncertainty
 
 ```python
@@ -116,6 +150,8 @@ src/aurora/
   models.py                 # candidate model and evaluation records
   validation.py             # train/validation/test split strategies
   evaluation.py             # residual checks, candidate ranking, bootstrap intervals
+  multi_dataset.py          # separate per-dataset evaluation summaries
+  audit.py                  # content-digest transformation audit trail
   registry.py               # plugin registration and lookup
   engines/
     base.py                 # common scientific-engine contract
@@ -124,11 +160,11 @@ src/aurora/
     pysr.py                 # optional symbolic-regression adapter
     pysindy.py              # optional dynamical-system discovery
   provenance.py             # dataset records and experiment manifests
-  evidence.py                # source lineage and declared independence graph
-  ingestion.py               # numeric CSV ingestion and source hashing
-  falsification.py           # pre-registered held-out acceptance checks
+  evidence.py               # source lineage and declared independence graph
+  ingestion.py              # numeric CSV ingestion and source hashing
+  falsification.py          # pre-registered held-out acceptance checks
   optics/
-    paraxial.py              # ABCD ray and Gaussian-beam optics
+    paraxial.py             # ABCD ray and Gaussian-beam optics
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
@@ -184,6 +220,7 @@ This benchmark uses generated mathematical fixtures only; it is not evidence fro
 - The current implementation does not infer units from raw data, causal direction, hidden variables, or governing PDEs.
 - Dimensional checks support a limited set of symbolic expression types and require the researcher to supply correct variable dimensions.
 - Bootstrap intervals depend on the resampling scheme and are conditional on a fixed feature/model specification.
+- Multi-dataset independence groups and transformation declarations are only as trustworthy as their supplied metadata.
 - Do not use outputs as a substitute for domain-expert review or experimental validation.
 
 ## Roadmap
