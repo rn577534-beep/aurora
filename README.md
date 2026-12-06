@@ -26,6 +26,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Evidence derivation graph with declared source-independence groups
 - [x] Pre-registered held-out falsification checks
 - [x] First paraxial Gaussian-beam optics engine (ABCD matrices)
+- [x] Gaussian-beam radius and wavefront curvature checks against Rayleigh-range theory
 - [x] Sequential transformation audit trail with content-digest chaining
 - [x] Per-dataset evaluation with macro and worst-case reporting
 - [x] One-dimensional Yee-grid FDTD electromagnetic wave solver with CFL stability check
