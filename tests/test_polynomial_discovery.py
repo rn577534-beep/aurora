@@ -50,3 +50,37 @@ def test_split_is_reproducible():
 
     np.testing.assert_array_equal(train_a, train_b)
     np.testing.assert_array_equal(test_a, test_b)
+
+
+def test_recovers_two_feature_sparse_equation_with_different_scales():
+    x1 = np.linspace(-2.0, 2.0, 300)
+    x2 = np.linspace(-100.0, 100.0, 300)
+    x = np.column_stack([x1, x2])
+    y = 1.5 + 2.0 * x1 - 0.25 * x2
+
+    result = SparsePolynomialDiscovery(
+        degree=1, threshold=1e-8, random_state=11
+    ).discover(x, y, feature_names=["position", "time"])
+
+    assert result.candidate.metrics is not None
+    assert result.candidate.metrics.test_rmse < 1e-6
+    assert result.candidate.metrics.test_r2 > 0.999999
+    assert len(result.candidate.terms) == 3
+    assert result.candidate.metadata["normalized_design_rank"] == 3
+
+
+def test_noisy_data_reports_finite_metrics_and_conditioning():
+    rng = np.random.default_rng(19)
+    x = np.linspace(-1.0, 1.0, 400)
+    y = 2.0 - 0.7 * x + 0.3 * x**2 + rng.normal(0.0, 0.03, x.size)
+
+    result = SparsePolynomialDiscovery(
+        degree=2, threshold=1e-5, random_state=5
+    ).discover(x, y, feature_names=["x"])
+
+    metrics = result.candidate.metrics
+    assert metrics is not None
+    assert np.isfinite(metrics.train_rmse)
+    assert np.isfinite(metrics.test_rmse)
+    assert np.isfinite(metrics.test_r2)
+    assert np.isfinite(result.candidate.metadata["normalized_design_condition_number"])
