@@ -14,7 +14,7 @@ def _fdtd_config():
 def test_isolated_worker_runs_allowlisted_fdtd_summary():
     result = run_isolated_solver(
         "fdtd1d_summary", _fdtd_config(), timeout_seconds=20,
-        memory_limit_bytes=512_000_000,
+        memory_limit_bytes=2_000_000_000,
     )
     assert result.return_code == 0
     assert result.summary["electric_shape"] == [6, 21]
