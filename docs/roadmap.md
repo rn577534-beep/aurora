@@ -8,13 +8,13 @@
 - [x] Deterministic held-out evaluation
 - [x] SI dimensional-analysis utility
 - [x] Initial unit tests
-- [ ] Execute CI and record baseline results
+- [x] Execute CI and record baseline results (14 tests and Ruff passed on validated commit)
 
 ## M0.2 — Discovery quality
-- [ ] Benchmark equation recovery on exact and noisy synthetic systems
-- [ ] Add scaling and conditioning diagnostics
+- [x] Add exact/noisy synthetic equation-recovery tests and a repeatable benchmark harness
+- [x] Add feature-column normalization and design rank/condition diagnostics
 - [ ] Add train/validation/test and time-aware split strategies
-- [ ] Add PySR adapter
+- [x] Add optional PySR symbolic-regression adapter
 - [ ] Add PySINDy adapter for dynamical systems
 - [ ] Add model complexity and uncertainty reporting
 - [ ] Add literature-based duplicate/novelty review workflow
