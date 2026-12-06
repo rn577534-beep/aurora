@@ -35,6 +35,14 @@ def test_rejects_mismatched_rows():
         SparsePolynomialDiscovery().discover(x, y)
 
 
+def test_rejects_unsafe_feature_names():
+    x = np.linspace(0.0, 1.0, 20)
+    y = 2.0 * x + 1.0
+
+    with pytest.raises(ValueError, match="identifiers"):
+        SparsePolynomialDiscovery().discover(x, y, feature_names=["x + 1"])
+
+
 def test_split_is_reproducible():
     engine = SparsePolynomialDiscovery(random_state=123)
     train_a, test_a = engine._split(100)
