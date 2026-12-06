@@ -128,3 +128,36 @@ def test_fdtd_pulse_arrival_matches_homogeneous_wave_travel_time():
 def test_fdtd_pulse_arrival_error_decreases_with_grid_refinement():
     errors = [_pulse_arrival_error(dx) for dx in (2e-3, 1e-3, 5e-4)]
     assert errors[2] < errors[1] < errors[0]
+
+
+def test_fdtd_source_free_yee_modified_energy_is_conserved():
+    cells = 121
+    dx = 1e-3
+    speed = 1.0 / np.sqrt(8.8541878128e-12 * 1.25663706212e-6)
+    dt = 0.8 * dx / speed
+    x = np.arange(cells) * dx
+    initial_e = np.exp(-((x - 0.06) / 0.012) ** 2)
+    initial_e[[0, -1]] = 0.0
+    config = _config(
+        cells=cells, steps=500, dx=dx, dt=dt,
+        source_index=60, source_amplitude=0.0,
+        source_center_time=0.0, source_width=1e-12,
+    )
+    result = simulate_fdtd_1d(config, initial_electric_field=initial_e)
+    invariant = result.yee_modified_energy
+    assert np.isfinite(invariant).all()
+    assert np.all(invariant > 0)
+    relative_drift = (np.max(invariant) - np.min(invariant)) / abs(invariant[0])
+    assert relative_drift < 1e-11
+
+
+def test_fdtd_rejects_invalid_initial_field_shapes_and_pec_values():
+    config = _config()
+    with pytest.raises(ValueError, match="shape"):
+        simulate_fdtd_1d(config, initial_electric_field=np.zeros(4))
+    invalid_e = np.zeros(config.cells)
+    invalid_e[0] = 1.0
+    with pytest.raises(ValueError, match="PEC"):
+        simulate_fdtd_1d(config, initial_electric_field=invalid_e)
+    with pytest.raises(ValueError, match="shape"):
+        simulate_fdtd_1d(config, initial_magnetic_field=np.zeros(3))
