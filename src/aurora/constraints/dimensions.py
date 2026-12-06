@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Mapping
+from collections.abc import Mapping
 
 import sympy as sp
 
@@ -29,7 +29,7 @@ class Dimension:
         object.__setattr__(self, "exponents", tuple(Fraction(v) for v in self.exponents))
 
     def __mul__(self, other: Dimension) -> Dimension:
-        return Dimension(tuple(a + b for a, b in zip(self.exponents, other.exponents)))
+        return Dimension(tuple(a + b for a, b in zip(self.exponents, other.exponents, strict=True)))
 
     def __truediv__(self, other: Dimension) -> Dimension:
         return Dimension(tuple(a - b for a, b in zip(self.exponents, other.exponents)))
