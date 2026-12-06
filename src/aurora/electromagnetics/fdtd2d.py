@@ -1,0 +1,159 @@
+"""Two-dimensional TMz Yee-grid FDTD baseline for homogeneous lossless media.
+
+Ez is sampled at integer time and cell nodes; Hx/Hy are staggered in space
+and half a time step. PEC outer boundaries are used. This is not a general
+3D solver and does not implement absorbing boundaries or material interfaces.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+from aurora.electromagnetics.fdtd1d import C_0, EPSILON_0, MU_0
+from aurora.engines.runtime import ExecutionBudget, ExecutionUsage
+
+
+@dataclass(frozen=True)
+class FDTD2DTMzConfig:
+    """TMz grid and soft Gaussian Ez source; lengths and times are SI."""
+
+    nx: int
+    ny: int
+    steps: int
+    dx: float
+    dy: float
+    dt: float
+    source_i: int
+    source_j: int
+    source_amplitude: float
+    source_center_time: float
+    source_width: float
+    epsilon_r: float = 1.0
+    mu_r: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.nx < 4 or self.ny < 4 or self.steps < 1:
+            raise ValueError("nx and ny must be >= 4 and steps must be >= 1")
+        for name in ("dx", "dy", "dt", "source_width", "epsilon_r", "mu_r"):
+            value = getattr(self, name)
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not np.isfinite(self.source_amplitude):
+            raise ValueError("source_amplitude must be finite")
+        if not np.isfinite(self.source_center_time) or self.source_center_time < 0:
+            raise ValueError("source_center_time must be finite and non-negative")
+        if not 1 <= self.source_i <= self.nx - 2:
+            raise ValueError("source_i must be an interior Ez index")
+        if not 1 <= self.source_j <= self.ny - 2:
+            raise ValueError("source_j must be an interior Ez index")
+        if self.courant_number > 1.0:
+            raise ValueError("unstable 2D FDTD grid: Courant number must be <= 1")
+
+    @property
+    def wave_speed(self) -> float:
+        return C_0 / np.sqrt(self.epsilon_r * self.mu_r)
+
+    @property
+    def courant_number(self) -> float:
+        return self.wave_speed * self.dt * np.sqrt(self.dx**-2 + self.dy**-2)
+
+    @property
+    def impedance(self) -> float:
+        return np.sqrt(MU_0 * self.mu_r / (EPSILON_0 * self.epsilon_r))
+
+
+@dataclass(frozen=True)
+class FDTD2DTMzResult:
+    """TMz fields and basic diagnostic metadata."""
+
+    x_electric: NDArray[np.float64]
+    y_electric: NDArray[np.float64]
+    time_electric: NDArray[np.float64]
+    time_magnetic: NDArray[np.float64]
+    electric_z: NDArray[np.float64]
+    magnetic_x: NDArray[np.float64]
+    magnetic_y: NDArray[np.float64]
+    discrete_energy: NDArray[np.float64]
+    courant_number: float
+    wave_speed: float
+    impedance: float
+    execution_usage: ExecutionUsage | None = None
+
+
+def simulate_fdtd_2d_tmz(
+    config: FDTD2DTMzConfig,
+    *,
+    execution_budget: ExecutionBudget | None = None,
+) -> FDTD2DTMzResult:
+    """Run a 2D TMz Yee simulation with a soft source and PEC outer boundary.
+
+    The complete field history is retained in memory. Estimated memory checks
+    happen before allocation; cancellation/time/step checks occur per iteration.
+    """
+    eps = EPSILON_0 * config.epsilon_r
+    mu = MU_0 * config.mu_r
+    x = np.arange(config.nx, dtype=float) * config.dx
+    y = np.arange(config.ny, dtype=float) * config.dy
+    te = np.arange(config.steps + 1, dtype=float) * config.dt
+    th = (np.arange(config.steps, dtype=float) + 0.5) * config.dt
+    estimated_bytes = 8 * (
+        (config.steps + 1) * config.nx * config.ny
+        + config.steps * config.nx * (config.ny - 1)
+        + config.steps * (config.nx - 1) * config.ny
+        + config.steps + 1
+    )
+    if execution_budget is not None:
+        execution_budget.check(estimated_memory_bytes=estimated_bytes)
+
+    ez = np.zeros((config.steps + 1, config.nx, config.ny), dtype=float)
+    hx = np.zeros((config.steps, config.nx, config.ny - 1), dtype=float)
+    hy = np.zeros((config.steps, config.nx - 1, config.ny), dtype=float)
+    energy = np.zeros(config.steps + 1, dtype=float)
+
+    for step in range(config.steps):
+        if execution_budget is not None:
+            execution_budget.consume_step()
+        if step:
+            hx[step] = hx[step - 1]
+            hy[step] = hy[step - 1]
+        hx[step] -= (config.dt / (mu * config.dy)) * (
+            ez[step, :, 1:] - ez[step, :, :-1]
+        )
+        hy[step] += (config.dt / (mu * config.dx)) * (
+            ez[step, 1:, :] - ez[step, :-1, :]
+        )
+        ez[step + 1, 1:-1, 1:-1] += (config.dt / eps) * (
+            (hy[step, 1:, 1:-1] - hy[step, :-1, 1:-1]) / config.dx
+            - (hx[step, 1:-1, 1:] - hx[step, 1:-1, :-1]) / config.dy
+        )
+        pulse_time = (step + 1) * config.dt
+        normalized = (pulse_time - config.source_center_time) / config.source_width
+        ez[step + 1, config.source_i, config.source_j] += (
+            config.source_amplitude * np.exp(-0.5 * normalized**2)
+        )
+        # PEC walls enforce zero tangential electric field at the outer boundary.
+        ez[step + 1, 0, :] = 0.0
+        ez[step + 1, -1, :] = 0.0
+        ez[step + 1, :, 0] = 0.0
+        ez[step + 1, :, -1] = 0.0
+        energy[step + 1] = 0.5 * config.dx * config.dy * (
+            eps * np.sum(ez[step + 1] ** 2)
+            + mu * (np.sum(hx[step] ** 2) + np.sum(hy[step] ** 2))
+        )
+
+    return FDTD2DTMzResult(
+        x_electric=x,
+        y_electric=y,
+        time_electric=te,
+        time_magnetic=th,
+        electric_z=ez,
+        magnetic_x=hx,
+        magnetic_y=hy,
+        discrete_energy=energy,
+        courant_number=config.courant_number,
+        wave_speed=config.wave_speed,
+        impedance=config.impedance,
+        execution_usage=execution_budget.usage() if execution_budget is not None else None,
+    )
