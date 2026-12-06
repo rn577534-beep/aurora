@@ -42,3 +42,48 @@ def test_fdtd_rejects_unstable_grid_and_invalid_source_location():
         _config(dt=2e-9)
     with pytest.raises(ValueError, match="interior"):
         _config(source_index=0)
+
+
+def test_fdtd_numerical_phase_velocity_matches_yee_dispersion_relation():
+    from aurora.electromagnetics import fdtd1d_numerical_phase_velocity
+
+    speed = 299_792_458.0
+    dx = 1e-3
+    courant = 0.8
+    dt = courant * dx / speed
+    wavenumber = 2 * np.pi / 0.1
+    measured = fdtd1d_numerical_phase_velocity(
+        wave_speed=speed, dx=dx, dt=dt, wavenumber=wavenumber
+    )
+    assert 0 < measured < speed
+    assert fdtd1d_numerical_phase_velocity(
+        wave_speed=speed, dx=dx, dt=dt, wavenumber=0.0
+    ) == pytest.approx(speed)
+
+
+def test_fdtd_phase_velocity_error_decreases_under_grid_refinement():
+    from aurora.electromagnetics import fdtd1d_numerical_phase_velocity
+
+    speed = 299_792_458.0
+    wavenumber = 2 * np.pi / 0.1
+    errors = []
+    for dx in (1e-2, 5e-3, 2.5e-3):
+        dt = 0.8 * dx / speed
+        velocity = fdtd1d_numerical_phase_velocity(
+            wave_speed=speed, dx=dx, dt=dt, wavenumber=wavenumber
+        )
+        errors.append(abs(velocity - speed))
+    assert errors[2] < errors[1] < errors[0]
+
+
+def test_fdtd_phase_velocity_rejects_invalid_resolution_and_courant():
+    from aurora.electromagnetics import fdtd1d_numerical_phase_velocity
+
+    with pytest.raises(ValueError, match="Nyquist"):
+        fdtd1d_numerical_phase_velocity(
+            wave_speed=1.0, dx=1.0, dt=0.5, wavenumber=4.0
+        )
+    with pytest.raises(ValueError, match="Courant"):
+        fdtd1d_numerical_phase_velocity(
+            wave_speed=1.0, dx=1.0, dt=1.1, wavenumber=0.5
+        )
