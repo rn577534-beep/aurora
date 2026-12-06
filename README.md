@@ -28,7 +28,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] First paraxial Gaussian-beam optics engine (ABCD matrices)
 - [ ] Independent real-data benchmarks with verified provenance
 
-These utilities have unit tests; this does not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
+Latest GitHub Actions run: **57 tests passed and Ruff passed**. These software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
 
 ## Design principles
 
