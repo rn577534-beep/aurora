@@ -28,9 +28,12 @@
 - [x] Dataset provenance record with source, license, timestamp, and SHA-256
 - [x] Experiment manifest with deterministic configuration hash
 - [x] Source independence and derivation graph (declared metadata only)
+- [x] Sequential transformation audit trail with content-digest continuity checks
+- [x] Per-dataset evaluation with macro and worst-case reporting
 - [ ] Automated benchmark report generation
+- [ ] Verified source/license validation
 - [x] Numeric CSV ingestion with exact-file SHA-256 fingerprint
-- [ ] Verified source/license validation and transformation audit trail
+- [ ] Integration of transformations with ingestion and experiment manifests
 
 ## M0.4 — Simulation adapters
 - [ ] Solver plugin manifest and compatibility checks
