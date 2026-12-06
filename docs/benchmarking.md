@@ -36,3 +36,32 @@ Before using AURORA for research claims, add independent real datasets with
 documented provenance and licenses, grouped/time-aware splits where appropriate,
 uncertainty intervals across seeds (the harness now reports percentile ranges), unit-aware evaluation, baseline comparisons,
 and expert-reviewed falsification tests.
+
+
+## First real-data benchmark: UCI Airfoil Self-Noise
+
+A reproducible acquisition and evaluation path is provided for the UCI Airfoil
+Self-Noise dataset (NASA wind-tunnel acoustic measurements, 1,503 observations,
+five inputs and one target). The dataset is distributed under CC BY 4.0; cite
+Brooks, Pope, and Marcolini (1989), DOI
+[10.24432/C5VW2C](https://doi.org/10.24432/C5VW2C).
+
+Run:
+
+```bash
+python scripts/fetch_airfoil_dataset.py
+python scripts/benchmark_airfoil_real_data.py --repeats 5
+```
+
+The benchmark groups rows by recorded angle, chord length, flow velocity, and
+suction-side displacement thickness, so all frequency observations for a
+recorded condition stay in the same partition. This is more conservative than
+a random row split but cannot establish independence between condition groups.
+The acquisition script records archive, extracted-file, and normalized-CSV
+SHA-256 fingerprints. The dB target remains logarithmic and is not subjected to
+linear SI scaling.
+
+**Execution status:** the pipeline and parser are committed and unit-tested;
+the official archive download and full benchmark still need to be run in an
+environment with network access. Do not quote a model score until the generated
+report exists and its provenance hashes have been checked.
