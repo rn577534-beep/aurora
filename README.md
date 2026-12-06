@@ -13,12 +13,10 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Pluggable scientific-engine contract and registry
 - [x] Baseline sparse polynomial equation-discovery method
 - [x] Train/test evaluation and reproducible random splitting
-- [x] Initial unit tests
-- [ ] Dimensional-analysis constraint engine
-- [ ] Dynamical-system discovery (SINDy adapter)
-- [ ] Symbolic-regression adapter (PySR)
-- [ ] Experiment provenance and benchmark suite
-- [ ] Simulation-engine adapters
+- [x] Initial SI dimensional-analysis utility
+- [x] Initial unit tests written
+- [ ] Execute CI and record baseline results
+- [ ] Add full provenance and benchmark reporting
 
 The checked items describe repository implementation, not scientific validation across all domains.
 
@@ -54,8 +52,8 @@ y = 3.0 + 2.0 * x[:, 0] - 0.5 * x[:, 0] ** 2
 engine = SparsePolynomialDiscovery(degree=2, threshold=1e-8)
 result = engine.discover(x, y, feature_names=["x"])
 
-print(result.equation)
-print(result.metrics)
+print(result.candidate.equation)
+print(result.candidate.metrics)
 ```
 
 The baseline searches a bounded polynomial feature library. It is intentionally not a universal symbolic-regression system and cannot infer arbitrary mechanisms or establish causality.
@@ -67,11 +65,18 @@ src/aurora/
   models.py                 # candidate model and evaluation records
   registry.py               # plugin registration and lookup
   engines/
-    base.py                 # common simulation/discovery engine contract
+    base.py                 # common scientific-engine contract
   discovery/
     polynomial.py           # sparse polynomial equation discovery
+  constraints/
+    dimensions.py            # SI dimensional consistency checks
 tests/
   test_polynomial_discovery.py
+  test_dimensions.py
+  test_registry.py
+docs/
+  architecture.md
+  roadmap.md
 ```
 
 ## Scientific limitations
@@ -80,13 +85,14 @@ tests/
 - It searches polynomial terms up to a user-selected degree.
 - It is sensitive to scaling, noise, sample coverage, and feature selection.
 - A good held-out fit does not prove a model is physically correct or novel.
-- The current implementation does not infer units, causal direction, hidden variables, or governing PDEs.
+- The current implementation does not infer units from raw data, causal direction, hidden variables, or governing PDEs.
+- Dimensional checks support a limited set of symbolic expression types and require the researcher to supply correct variable dimensions.
 - Do not use outputs as a substitute for domain-expert review or experimental validation.
 
 ## Roadmap
 
 1. Model provenance, dataset schemas, and benchmark fixtures.
-2. Dimensional and domain-specific constraint checking.
+2. Expand dimensional and domain-specific constraint checking.
 3. SINDy and PySR adapters behind the same discovery interface.
 4. Independent validation, uncertainty and falsification workflows.
 5. Multiphysics orchestration and solver plugins.
