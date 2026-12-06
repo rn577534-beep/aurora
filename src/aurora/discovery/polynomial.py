@@ -10,7 +10,7 @@ from __future__ import annotations
 import keyword
 import re
 from itertools import combinations_with_replacement
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 import sympy as sp
@@ -200,7 +200,7 @@ class SparsePolynomialDiscovery:
                 counts = [powers.count(i) for i in range(features.shape[1])]
                 term = "*".join(
                     name if power == 1 else f"{name}^{power}"
-                    for name, power in zip(names, counts)
+                    for name, power in zip(names, counts, strict=True)
                     if power
                 )
                 columns.append(column)
@@ -259,7 +259,7 @@ class SparsePolynomialDiscovery:
     ) -> str:
         symbols = {name: sp.Symbol(name) for name in names}
         expression = sp.Integer(0)
-        for term, coefficient in zip(terms, coefficients):
+        for term, coefficient in zip(terms, coefficients, strict=True):
             if term == "1":
                 term_expression = sp.Integer(1)
             else:
