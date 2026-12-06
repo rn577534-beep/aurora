@@ -71,3 +71,39 @@ def parse_airfoil_self_noise(
         source_sha256=hashlib.sha256(raw_data).hexdigest(),
         row_count=int(values.shape[0]),
     )
+
+
+def make_group_holdout_indices(
+    grouping_values: NDArray[np.float64],
+    *,
+    test_fraction: float = 0.2,
+    random_state: int = 42,
+) -> tuple[NDArray[np.int64], NDArray[np.int64], int]:
+    """Split by unique experimental condition rows, never by individual records.
+
+    The caller chooses grouping columns that represent the experimental unit.
+    For this dataset, grouping by angle, chord, flow speed, and displacement
+    thickness holds out complete condition groups while retaining frequency
+    sweeps together. This does not prove independence between different groups.
+    """
+    groups = np.asarray(grouping_values, dtype=float)
+    if groups.ndim != 2 or groups.shape[0] < 6 or groups.shape[1] < 1:
+        raise ValueError("grouping_values must be a 2D array with at least six rows")
+    if not np.isfinite(groups).all():
+        raise ValueError("grouping_values must contain only finite values")
+    if not 0.0 < test_fraction < 0.5:
+        raise ValueError("test_fraction must be between 0 and 0.5")
+    _, inverse = np.unique(groups, axis=0, return_inverse=True)
+    group_count = int(inverse.max()) + 1
+    if group_count < 2:
+        raise ValueError("at least two distinct experimental groups are required")
+    rng = np.random.default_rng(random_state)
+    shuffled_groups = rng.permutation(group_count)
+    test_group_count = max(1, int(round(group_count * test_fraction)))
+    held_out_groups = shuffled_groups[:test_group_count]
+    test_mask = np.isin(inverse, held_out_groups)
+    train_indices = np.flatnonzero(~test_mask).astype(np.int64)
+    test_indices = np.flatnonzero(test_mask).astype(np.int64)
+    if train_indices.size < 2 or test_indices.size < 1:
+        raise ValueError("group split produced too few train or test observations")
+    return train_indices, test_indices, group_count
