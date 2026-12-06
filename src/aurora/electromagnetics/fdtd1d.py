@@ -136,7 +136,7 @@ def simulate_fdtd_1d(
         magnetic[0] = initial_h
     for step in range(config.steps):
         if execution_budget is not None:
-            execution_budget.consume_step()
+            execution_budget.check_step_available()
         if step:
             magnetic[step] = magnetic[step - 1]
         magnetic[step] -= (config.dt / (mu * config.dx)) * (
@@ -162,6 +162,8 @@ def simulate_fdtd_1d(
             eps * np.dot(electric[step, 1:-1], electric[step + 1, 1:-1])
             + mu * np.dot(magnetic[step], magnetic[step])
         )
+        if execution_budget is not None:
+            execution_budget.consume_step()
 
     return FDTD1DResult(
         x_electric=x_e,
