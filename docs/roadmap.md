@@ -8,7 +8,7 @@
 - [x] Deterministic held-out evaluation
 - [x] SI dimensional-analysis utility
 - [x] Initial unit tests
-- [x] Execute CI and record baseline results (14 tests and Ruff passed on validated commit)
+- [x] Execute CI and record baseline results (28 tests and Ruff passed on validated commit)
 
 ## M0.2 — Discovery quality
 - [x] Add exact/noisy synthetic equation-recovery tests and a repeatable benchmark harness
