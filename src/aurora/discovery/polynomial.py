@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import keyword
 import re
-from itertools import combinations_with_replacement
 from collections.abc import Sequence
+from itertools import combinations_with_replacement
 
 import numpy as np
 import sympy as sp
