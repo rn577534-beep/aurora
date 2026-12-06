@@ -27,14 +27,16 @@
 ## M0.3 — Evidence and experiment records
 - [x] Dataset provenance record with source, license, timestamp, and SHA-256
 - [x] Experiment manifest with deterministic configuration hash
-- [ ] Source independence and derivation graph
+- [x] Source independence and derivation graph (declared metadata only)
 - [ ] Automated benchmark report generation
-- [ ] Verified dataset ingestion and transformation audit trail
+- [x] Numeric CSV ingestion with exact-file SHA-256 fingerprint
+- [ ] Verified source/license validation and transformation audit trail
 
 ## M0.4 — Simulation adapters
 - [ ] Solver plugin manifest and compatibility checks
 - [ ] Sandboxed worker execution
-- [ ] First optics/electromagnetics adapter
+- [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
+- [ ] Full-wave optics/electromagnetics solver adapter
 - [ ] Solver input/output normalization and unit conventions
 - [ ] Resource accounting and cancellation
 
@@ -42,7 +44,8 @@
 - [ ] Research task graph
 - [ ] Tool selection and planning
 - [ ] Human approval gates
-- [ ] Falsification and experiment-design workflow
+- [x] Pre-registered held-out falsification threshold workflow
+- [ ] Robust falsification and experiment-design workflow
 - [ ] Report generation with evidence traceability
 
 ## M1.0 — Research platform
