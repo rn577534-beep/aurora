@@ -5,7 +5,6 @@ The graph records dependency; it does not judge source credibility or truth.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from collections import defaultdict, deque
 
 
 @dataclass(frozen=True)
@@ -81,7 +80,7 @@ class EvidenceGraph:
                 node = self.nodes[current]
                 if node.independence_group:
                     groups.add(node.independence_group)
-                if node.source_id:
+                elif node.source_id:
                     groups.add(f"source:{node.source_id}")
                 pending.extend(node.derived_from)
         return tuple(sorted(groups))
