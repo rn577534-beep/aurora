@@ -11,6 +11,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from aurora.engines.runtime import ExecutionBudget, ExecutionUsage
+
 EPSILON_0 = 8.8541878128e-12
 MU_0 = 1.25663706212e-6
 C_0 = 1.0 / np.sqrt(EPSILON_0 * MU_0)
@@ -83,6 +85,7 @@ class FDTD1DResult:
     courant_number: float
     wave_speed: float
     impedance: float
+    execution_usage: ExecutionUsage | None = None
 
 
 def simulate_fdtd_1d(
@@ -90,6 +93,7 @@ def simulate_fdtd_1d(
     *,
     initial_electric_field: NDArray[np.float64] | None = None,
     initial_magnetic_field: NDArray[np.float64] | None = None,
+    execution_budget: ExecutionBudget | None = None,
 ) -> FDTD1DResult:
     """Run a 1D lossless Yee FDTD simulation with PEC endpoints and a soft pulse.
 
@@ -106,6 +110,14 @@ def simulate_fdtd_1d(
     t_e = np.arange(config.steps + 1, dtype=float) * config.dt
     t_h = (np.arange(config.steps, dtype=float) + 0.5) * config.dt
 
+    estimated_bytes = 8 * (
+        (config.steps + 1) * config.cells
+        + config.steps * (config.cells - 1)
+        + 2 * (config.steps + 1)
+        + config.steps
+    )
+    if execution_budget is not None:
+        execution_budget.check(estimated_memory_bytes=estimated_bytes)
     electric = np.zeros((config.steps + 1, config.cells), dtype=float)
     magnetic = np.zeros((config.steps, config.cells - 1), dtype=float)
     energy = np.zeros(config.steps + 1, dtype=float)
@@ -123,6 +135,8 @@ def simulate_fdtd_1d(
             raise ValueError("initial_magnetic_field must be finite with shape (cells - 1,)")
         magnetic[0] = initial_h
     for step in range(config.steps):
+        if execution_budget is not None:
+            execution_budget.consume_step()
         if step:
             magnetic[step] = magnetic[step - 1]
         magnetic[step] -= (config.dt / (mu * config.dx)) * (
@@ -161,6 +175,7 @@ def simulate_fdtd_1d(
         courant_number=config.courant_number,
         wave_speed=config.wave_speed,
         impedance=config.impedance,
+        execution_usage=execution_budget.usage() if execution_budget is not None else None,
     )
 
 
