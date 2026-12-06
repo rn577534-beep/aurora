@@ -32,3 +32,18 @@ def test_airfoil_parser_validates_schema_and_fingerprints_exact_source_bytes():
 def test_airfoil_parser_rejects_bad_data(raw, expected, message):
     with pytest.raises(ValueError, match=message):
         parse_airfoil_self_noise(raw, expected_rows=expected)
+
+
+def test_group_holdout_keeps_complete_experimental_conditions_together():
+    from aurora.datasets.airfoil import make_group_holdout_indices
+
+    groups = np.repeat(np.array([[0.0, 0.1], [5.0, 0.1], [10.0, 0.2], [15.0, 0.2]]), 4, axis=0)
+    train, test, group_count = make_group_holdout_indices(
+        groups, test_fraction=0.25, random_state=8
+    )
+    assert group_count == 4
+    assert set(train).isdisjoint(set(test))
+    assert len(train) + len(test) == len(groups)
+    for key in np.unique(groups, axis=0):
+        indices = np.flatnonzero(np.all(groups == key, axis=1))
+        assert np.all(np.isin(indices, train)) or np.all(np.isin(indices, test))
