@@ -7,6 +7,8 @@ It is a transparent starting point, not a general-purpose law-discovery method.
 
 from __future__ import annotations
 
+import keyword
+import re
 from itertools import combinations_with_replacement
 from typing import Sequence
 
@@ -92,6 +94,13 @@ class SparsePolynomialDiscovery:
             raise ValueError("feature_names length must match the number of columns")
         if len(set(names)) != len(names):
             raise ValueError("feature_names must be unique")
+        if any(
+            not isinstance(name, str)
+            or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is None
+            or keyword.iskeyword(name)
+            for name in names
+        ):
+            raise ValueError("feature_names must be simple, non-keyword identifiers")
 
         train_idx, test_idx = self._split(features.shape[0])
         x_train, x_test = features[train_idx], features[test_idx]
@@ -244,6 +253,11 @@ class SparsePolynomialDiscovery:
             if term == "1":
                 term_expression = sp.Integer(1)
             else:
-                term_expression = sp.sympify(term, locals=symbols)
+                term_expression = sp.Integer(1)
+                for factor in term.split("*"):
+                    parts = factor.split("^", maxsplit=1)
+                    symbol = symbols[parts[0]]
+                    power = int(parts[1]) if len(parts) == 2 else 1
+                    term_expression *= symbol**power
             expression += sp.Float(coefficient, 10) * term_expression
         return str(sp.simplify(expression))
