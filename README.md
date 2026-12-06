@@ -239,9 +239,14 @@ src/aurora/
   multi_dataset.py          # separate per-dataset evaluation summaries
   audit.py                  # content-digest transformation audit trail
   registry.py               # plugin registration and lookup
+  units.py                  # explicit SI conversion and normalization
   engines/
     base.py                 # common scientific-engine contract
     manifest.py             # solver capability declarations and compatibility catalog
+    runtime.py              # cooperative resource budgets and cancellation
+    worker.py               # allowlisted JSON subprocess worker
+  datasets/
+    airfoil.py              # UCI Airfoil parser and grouped holdout utilities
   discovery/
     polynomial.py           # sparse polynomial equation discovery
     pysr.py                 # optional symbolic-regression adapter
@@ -253,7 +258,8 @@ src/aurora/
   optics/
     paraxial.py             # ABCD ray and Gaussian-beam optics
   electromagnetics/
-    fdtd1d.py               # 1D Yee-grid FDTD solver\n    fdtd2d.py               # 2D TMz Yee-grid FDTD solver
+    fdtd1d.py               # 1D Yee-grid FDTD solver
+    fdtd2d.py               # 2D TMz Yee-grid FDTD solver
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
