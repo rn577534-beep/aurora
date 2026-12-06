@@ -13,17 +13,19 @@
 ## M0.2 — Discovery quality
 - [x] Add exact/noisy synthetic equation-recovery tests and a repeatable benchmark harness
 - [x] Add feature-column normalization and design rank/condition diagnostics
-- [ ] Add train/validation/test and time-aware split strategies
+- [x] Add forward-chaining time holdout for dynamical-system discovery
+- [ ] Add general train/validation/test strategies for static regression
 - [x] Add optional PySR symbolic-regression adapter
-- [ ] Add PySINDy adapter for dynamical systems
-- [ ] Add model complexity and uncertainty reporting
+- [x] Add optional PySINDy adapter for dynamical systems
+- [x] Report selected-term complexity and percentile benchmark intervals across repeated seeds
+- [ ] Add calibrated coefficient/model uncertainty
 - [ ] Add literature-based duplicate/novelty review workflow
 
 ## M0.3 — Evidence and experiment records
-- [ ] Dataset schema and provenance model
-- [ ] Experiment record with immutable configuration
+- [x] Dataset provenance record with source, license, timestamp, and SHA-256
+- [x] Experiment manifest with deterministic configuration hash
 - [ ] Source independence and derivation graph
-- [ ] Reproducible run manifests
+- [x] Initial reproducible experiment manifest
 - [ ] Benchmark report generation
 
 ## M0.4 — Simulation adapters
