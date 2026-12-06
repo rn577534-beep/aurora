@@ -73,7 +73,7 @@ class ExperimentRecord:
         except ValueError as exc:
             raise ValueError("started_at must be an ISO-8601 timestamp") from exc
         # Fail early if configuration cannot be represented deterministically as JSON.
-        self.configuration_hash
+        _ = self.configuration_hash
 
     @property
     def configuration_hash(self) -> str:
