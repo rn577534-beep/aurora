@@ -36,7 +36,7 @@
 - [x] Integration of transformations with ingestion and experiment manifests
 
 ## M0.4 — Simulation adapters
-- [ ] Solver plugin manifest and compatibility checks
+- [x] Solver plugin manifests and compatibility checks for implemented FDTD and paraxial optics models
 - [ ] Sandboxed worker execution
 - [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
 - [x] Gaussian-beam propagation benchmark against analytical Rayleigh-range relations
@@ -46,7 +46,7 @@
 - [x] Source-free modified-energy conservation check for the leapfrog Yee update
 - [x] Analytical group-velocity diagnostic and grid-refinement tests
 - [ ] Full-wave optics/electromagnetics solver adapter
-- [ ] Solver input/output normalization and unit conventions
+- [x] Explicit SI unit declarations in solver manifests (conversion/normalization remains pending)
 - [ ] Resource accounting and cancellation
 
 ## M0.5 — Research orchestration
