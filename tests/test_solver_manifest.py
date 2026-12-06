@@ -114,3 +114,28 @@ def test_solver_catalog_rejects_duplicates_and_unknown_names():
         catalog.register(fdtd1d_manifest())
     with pytest.raises(KeyError, match="unknown solver"):
         catalog.get("missing")
+
+def test_2d_tmz_manifest_declares_only_its_supported_scope():
+    from aurora.engines import fdtd2d_tmz_manifest
+
+    manifest = fdtd2d_tmz_manifest()
+    assert manifest.geometry == "2D_TM_z"
+    report = check_solver_compatibility(
+        manifest,
+        SolverRequest(
+            domain="electromagnetics",
+            geometry="2D_TM_z",
+            required_features=("tmz_polarization", "pec_boundaries"),
+            input_units=(("dx", "m"), ("dy", "m"), ("dt", "s")),
+        ),
+    )
+    assert report.compatible
+    unsupported = check_solver_compatibility(
+        manifest,
+        SolverRequest(
+            domain="electromagnetics",
+            geometry="3D",
+            required_features=("3D_fields",),
+        ),
+    )
+    assert not unsupported.compatible
