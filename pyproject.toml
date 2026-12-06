@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aurora-research"
+version = "0.1.0"
+description = "A modular, evidence-aware foundation for AI-assisted scientific model discovery and simulation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "AURORA contributors" }]
+dependencies = [
+  "numpy>=1.26",
+  "sympy>=1.12",
+]
+
+[project.optional-dependencies]
+discovery = [
+  "pysr>=1.5",
+  "pysindy>=1.7",
+]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "mypy>=1.11",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aurora"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
