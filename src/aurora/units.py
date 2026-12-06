@@ -34,6 +34,7 @@ _UNITS = {
     "1": Unit("1", 1.0, _DIMENSIONLESS),
     "m": Unit("m", 1.0, _dim(length=1)),
     "m/s": Unit("m/s", 1.0, _dim(length=1, time=-1)),
+    "km/h": Unit("km/h", 1.0 / 3.6, _dim(length=1, time=-1)),
     "cm": Unit("cm", 1e-2, _dim(length=1)),
     "mm": Unit("mm", 1e-3, _dim(length=1)),
     "um": Unit("um", 1e-6, _dim(length=1)),
