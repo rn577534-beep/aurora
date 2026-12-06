@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from aurora.falsification import FalsificationProtocol, evaluate_falsification
 from aurora.provenance import DatasetRecord
@@ -35,5 +36,5 @@ def test_model_that_fails_threshold_is_marked_contradicted():
 def test_falsification_rejects_bad_data():
     y = np.arange(10, dtype=float)
     protocol = FalsificationProtocol("protocol-3", "predict y", 1.0)
-    result = evaluate_falsification(protocol, dataset(), y, y[:-1])
-    assert result.status == "contradicted_by_this_test" if False else True
+    with pytest.raises(ValueError, match="equal length"):
+        evaluate_falsification(protocol, dataset(), y, y[:-1])
