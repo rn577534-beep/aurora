@@ -161,3 +161,14 @@ def test_fdtd_rejects_invalid_initial_field_shapes_and_pec_values():
         simulate_fdtd_1d(config, initial_electric_field=invalid_e)
     with pytest.raises(ValueError, match="shape"):
         simulate_fdtd_1d(config, initial_magnetic_field=np.zeros(3))
+
+
+def test_fdtd_source_free_initial_magnetic_field_is_supported():
+    config = _config(steps=80, source_amplitude=0.0)
+    initial_h = np.exp(-((np.arange(config.cells - 1) - 50) / 8) ** 2)
+    result = simulate_fdtd_1d(config, initial_magnetic_field=initial_h)
+    assert np.max(np.abs(result.magnetic_field)) > 0
+    assert np.max(np.abs(result.electric_field)) > 0
+    invariant = result.yee_modified_energy
+    relative_drift = (np.max(invariant) - np.min(invariant)) / abs(invariant[0])
+    assert relative_drift < 1e-10
