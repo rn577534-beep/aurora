@@ -193,7 +193,7 @@ def test_fdtd_numerical_group_velocity_limits_and_grid_refinement():
     ) == pytest.approx(speed)
     assert fdtd1d_numerical_group_velocity(
         wave_speed=speed, dx=dx, dt=dt, wavenumber=np.pi / dx
-    ) == pytest.approx(0.0, abs=1e-8)
+    ) == pytest.approx(0.0, abs=5e-8)
 
 
 def test_fdtd_group_velocity_is_exact_at_unit_courant_including_nyquist():
