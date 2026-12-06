@@ -7,12 +7,12 @@ AURORA is a research orchestration platform, not a universal simulator implement
 ## Core components
 
 1. Research coordinator — decomposes a research question into explicit tasks and routes work to tools.
-2. Knowledge and provenance — stores sources, datasets, licenses, assumptions, and derivation links.
+2. Knowledge and provenance — stores sources, datasets, licenses, assumptions, derivation links, and sequential content-digest transformation records.
 3. Discovery core — proposes candidate equations and mechanisms from observations.
 4. Mathematical constraints — checks units, algebraic structure, and domain-specific invariants where applicable.
 5. Simulation adapters — expose external numerical solvers through a stable interface.
 6. Experiment manager — records inputs, environment, versions, random seeds, outputs, and metrics.
-7. Verification and falsification — evaluates held-out predictions, uncertainty, robustness, and counterexamples.
+7. Verification and falsification — evaluates held-out predictions, uncertainty, robustness, counterexamples, and separate per-dataset performance.
 8. Research interface — exposes reports, plots, model comparisons, and human approval gates.
 
 ## Candidate-model lifecycle
@@ -39,6 +39,9 @@ The first optics adapter composes 2x2 ABCD matrices for ideal free-space section
 
 - Keep discovery and evaluation data separate.
 - Record data lineage and dataset license.
+- Preserve transformation steps as a digest-linked audit chain; distinguish declared records from independently verified execution.
+- Report per-dataset metrics and worst-case behavior rather than relying only on pooled scores.
+- Treat independence-group labels as declarations, not verified independence.
 - Represent derivation links and declared source-independence groups; do not infer independence from different publication titles.
 - Preserve pre-registered acceptance thresholds and contradicted outcomes.
 - Preserve failed and contradicted candidates.
