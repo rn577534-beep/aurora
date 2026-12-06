@@ -7,6 +7,7 @@ All lengths and wavelength values use metres.
 from __future__ import annotations
 
 from dataclasses import dataclass
+
 import numpy as np
 
 from aurora.engines.base import ScientificEngine
@@ -28,7 +29,7 @@ class ABCDMatrix:
         if not np.isclose(self.a * self.d - self.b * self.c, 1.0, rtol=1e-7, atol=1e-9):
             raise ValueError("ABCD matrix must have determinant 1 for this model")
 
-    def __matmul__(self, other: "ABCDMatrix") -> "ABCDMatrix":
+    def __matmul__(self, other: ABCDMatrix) -> ABCDMatrix:
         """Compose systems: (self @ other) applies other first, then self."""
         left = np.array([[self.a, self.b], [self.c, self.d]], dtype=float)
         right = np.array([[other.a, other.b], [other.c, other.d]], dtype=float)
@@ -94,7 +95,7 @@ class GaussianBeamState:
         inverse_real = (1.0 / self.q).real
         return float("inf") if abs(inverse_real) < 1e-15 else float(1.0 / inverse_real)
 
-    def through(self, matrix: ABCDMatrix) -> "GaussianBeamState":
+    def through(self, matrix: ABCDMatrix) -> GaussianBeamState:
         return GaussianBeamState(matrix.transform_q(self.q), self.wavelength)
 
 
