@@ -1,8 +1,8 @@
 """Model diagnostics and cautious candidate ranking utilities."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
