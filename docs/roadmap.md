@@ -41,7 +41,8 @@
 - [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
 - [x] One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium (CFL checked)
 - [x] Analytical Yee dispersion relation diagnostic and grid-refinement tests
-- [ ] Independent pulse-propagation and energy-balance validation against analytic solutions
+- [x] Gaussian-pulse travel-time benchmark against homogeneous-medium propagation speed
+- [ ] Source-free energy-conservation / energy-balance validation against the discrete Yee invariant
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [ ] Solver input/output normalization and unit conventions
 - [ ] Resource accounting and cancellation
