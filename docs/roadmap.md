@@ -21,6 +21,7 @@
 - [x] Candidate comparison using RMSE and AICc heuristic
 - [x] Conditional percentile bootstrap intervals for fixed linear designs
 - [ ] Calibration against real, independently sourced experimental datasets
+- [x] UCI Airfoil Self-Noise source/license metadata, parser, SHA-256 acquisition pipeline, and grouped-holdout benchmark script (actual benchmark execution pending)
 - [ ] Feature-selection/model-form uncertainty and coverage calibration
 - [ ] Literature-based duplicate/novelty review workflow
 
@@ -37,7 +38,7 @@
 
 ## M0.4 — Simulation adapters
 - [x] Solver plugin manifests and compatibility checks for implemented FDTD and paraxial optics models
-- [ ] Sandboxed worker execution
+- [x] JSON-only allowlisted subprocess worker with timeout and optional POSIX memory limit (not a hardened sandbox)
 - [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
 - [x] Gaussian-beam propagation benchmark against analytical Rayleigh-range relations
 - [x] One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium (CFL checked)
@@ -45,9 +46,11 @@
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium propagation speed
 - [x] Source-free modified-energy conservation check for the leapfrog Yee update
 - [x] Analytical group-velocity diagnostic and grid-refinement tests
+- [x] Initial 2D TMz Yee-grid FDTD solver foundation (homogeneous, lossless, PEC)
 - [ ] Full-wave optics/electromagnetics solver adapter
-- [x] Explicit SI unit declarations in solver manifests (conversion/normalization remains pending)
-- [ ] Resource accounting and cancellation
+- [x] Explicit SI unit declarations in solver manifests
+- [x] Explicit conversion/normalization for registered SI and derived units
+- [x] Cooperative step/time/estimated-memory accounting and cancellation for 1D/2D FDTD loops
 
 ## M0.5 — Research orchestration
 - [ ] Research task graph
