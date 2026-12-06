@@ -7,8 +7,6 @@ All lengths and wavelength values use metres.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
-
 import numpy as np
 
 from aurora.engines.base import ScientificEngine
