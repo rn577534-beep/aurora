@@ -76,13 +76,24 @@ class FDTD1DResult:
     electric_field: NDArray[np.float64]
     magnetic_field: NDArray[np.float64]
     discrete_energy: NDArray[np.float64]
+    yee_modified_energy: NDArray[np.float64]
     courant_number: float
     wave_speed: float
     impedance: float
 
 
-def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
-    """Run a 1D lossless Yee FDTD simulation with PEC endpoints and a soft pulse."""
+def simulate_fdtd_1d(
+    config: FDTD1DConfig,
+    *,
+    initial_electric_field: NDArray[np.float64] | None = None,
+    initial_magnetic_field: NDArray[np.float64] | None = None,
+) -> FDTD1DResult:
+    """Run a 1D lossless Yee FDTD simulation with PEC endpoints and a soft pulse.
+
+    Optional initial fields are sampled at t=0 (electric nodes) and t=-dt/2
+    (magnetic midpoints), respectively. Supplying zero source amplitude gives
+    a source-free evolution suitable for conservation diagnostics.
+    """
     eps = EPSILON_0 * config.epsilon_r
     mu = MU_0 * config.mu_r
     x_e = np.arange(config.cells, dtype=float) * config.dx
@@ -93,8 +104,22 @@ def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
     electric = np.zeros((config.steps + 1, config.cells), dtype=float)
     magnetic = np.zeros((config.steps, config.cells - 1), dtype=float)
     energy = np.zeros(config.steps + 1, dtype=float)
+    modified_energy = np.zeros(config.steps, dtype=float)
+    if initial_electric_field is not None:
+        initial_e = np.asarray(initial_electric_field, dtype=float)
+        if initial_e.shape != (config.cells,) or not np.isfinite(initial_e).all():
+            raise ValueError("initial_electric_field must be finite with shape (cells,)")
+        if initial_e[0] != 0.0 or initial_e[-1] != 0.0:
+            raise ValueError("initial electric field must satisfy PEC endpoint values of zero")
+        electric[0] = initial_e
+    if initial_magnetic_field is not None:
+        initial_h = np.asarray(initial_magnetic_field, dtype=float)
+        if initial_h.shape != (config.cells - 1,) or not np.isfinite(initial_h).all():
+            raise ValueError("initial_magnetic_field must be finite with shape (cells - 1,)")
+        magnetic[0] = initial_h
     for step in range(config.steps):
-        magnetic[step] = magnetic[step - 1] if step else 0.0
+        if step:
+            magnetic[step] = magnetic[step - 1]
         magnetic[step] -= (config.dt / (mu * config.dx)) * (
             electric[step, 1:] - electric[step, :-1]
         )
@@ -113,6 +138,11 @@ def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
             eps * np.sum(electric[step + 1] ** 2)
             + mu * np.sum(magnetic[step] ** 2)
         )
+        # Exact invariant of the source-free leapfrog Yee update (cross-time E term).
+        modified_energy[step] = 0.5 * config.dx * (
+            eps * np.dot(electric[step, 1:-1], electric[step + 1, 1:-1])
+            + mu * np.dot(magnetic[step], magnetic[step])
+        )
 
     return FDTD1DResult(
         x_electric=x_e,
@@ -122,6 +152,7 @@ def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
         electric_field=electric,
         magnetic_field=magnetic,
         discrete_energy=energy,
+        yee_modified_energy=modified_energy,
         courant_number=config.courant_number,
         wave_speed=config.wave_speed,
         impedance=config.impedance,
