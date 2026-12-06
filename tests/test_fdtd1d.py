@@ -87,3 +87,44 @@ def test_fdtd_phase_velocity_rejects_invalid_resolution_and_courant():
         fdtd1d_numerical_phase_velocity(
             wave_speed=1.0, dx=1.0, dt=1.1, wavenumber=0.5
         )
+
+
+def _pulse_arrival_error(dx):
+    speed = 1.0 / np.sqrt(8.8541878128e-12 * 1.25663706212e-6)
+    courant = 0.5
+    dt = courant * dx / speed
+    source_position = 0.03
+    probe_position = 0.07
+    cells = round(0.20 / dx) + 1
+    steps = round(300e-12 / dt)
+    config = FDTD1DConfig(
+        cells=cells,
+        steps=steps,
+        dx=dx,
+        dt=dt,
+        source_index=round(source_position / dx),
+        source_amplitude=1.0,
+        source_center_time=50e-12,
+        source_width=8e-12,
+    )
+    result = simulate_fdtd_1d(config)
+    probe_index = round(probe_position / dx)
+    start = int(100e-12 / dt)
+    peak_index = start + int(
+        np.argmax(np.abs(result.electric_field[start:, probe_index]))
+    )
+    measured_arrival = result.time_electric[peak_index]
+    expected_arrival = config.source_center_time + (
+        probe_position - source_position
+    ) / config.wave_speed
+    return abs(measured_arrival - expected_arrival)
+
+
+def test_fdtd_pulse_arrival_matches_homogeneous_wave_travel_time():
+    error = _pulse_arrival_error(1e-3)
+    assert error < 2e-12
+
+
+def test_fdtd_pulse_arrival_error_decreases_with_grid_refinement():
+    errors = [_pulse_arrival_error(dx) for dx in (2e-3, 1e-3, 5e-4)]
+    assert errors[2] < errors[1] < errors[0]
