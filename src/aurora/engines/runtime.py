@@ -88,9 +88,11 @@ class ExecutionBudget:
             raise ResourceLimitExceeded("simulation step budget exceeded")
 
     def consume_step(self) -> None:
-        """Record one completed solver iteration and check the next checkpoint."""
-        self._steps += 1
+        """Reserve the next solver iteration before performing its calculations."""
         self.check()
+        if self.max_steps is not None and self._steps >= self.max_steps:
+            raise ResourceLimitExceeded("simulation step budget exceeded")
+        self._steps += 1
 
     def usage(self) -> ExecutionUsage:
         """Return a snapshot of cooperative resource counters."""
