@@ -39,7 +39,7 @@ The first optics adapter composes 2x2 ABCD matrices for ideal free-space section
 
 - Keep discovery and evaluation data separate.
 - Record data lineage and dataset license.
-- Preserve transformation steps as a digest-linked audit chain; distinguish declared records from independently verified execution.
+- Preserve transformation steps as a digest-linked audit chain; bind the original CSV digest, derived numeric-content digest, and declared transformation chain into the experiment configuration hash. Distinguish declared records from independently verified execution.
 - Report per-dataset metrics and worst-case behavior rather than relying only on pooled scores.
 - Treat independence-group labels as declarations, not verified independence.
 - Represent derivation links and declared source-independence groups; do not infer independence from different publication titles.
