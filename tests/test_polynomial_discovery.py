@@ -1,0 +1,44 @@
+import numpy as np
+import pytest
+
+from aurora.discovery.polynomial import SparsePolynomialDiscovery
+
+
+def test_recovers_simple_quadratic_relationship():
+    x = np.linspace(-2.0, 2.0, 250).reshape(-1, 1)
+    y = 3.0 + 2.0 * x[:, 0] - 0.5 * x[:, 0] ** 2
+
+    result = SparsePolynomialDiscovery(
+        degree=2, threshold=1e-8, random_state=7
+    ).discover(x, y, feature_names=["x"])
+
+    assert result.status == "candidate"
+    assert result.candidate.metrics is not None
+    assert result.candidate.metrics.test_rmse < 1e-7
+    assert result.candidate.metrics.test_r2 > 0.999999
+    assert "x" in result.candidate.equation
+
+
+def test_rejects_non_finite_input():
+    x = np.array([[0.0], [1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [np.nan]])
+    y = np.arange(8, dtype=float)
+
+    with pytest.raises(ValueError, match="finite"):
+        SparsePolynomialDiscovery().discover(x, y)
+
+
+def test_rejects_mismatched_rows():
+    x = np.arange(10, dtype=float)
+    y = np.arange(9, dtype=float)
+
+    with pytest.raises(ValueError, match="same number of rows"):
+        SparsePolynomialDiscovery().discover(x, y)
+
+
+def test_split_is_reproducible():
+    engine = SparsePolynomialDiscovery(random_state=123)
+    train_a, test_a = engine._split(100)
+    train_b, test_b = engine._split(100)
+
+    np.testing.assert_array_equal(train_a, train_b)
+    np.testing.assert_array_equal(test_a, test_b)
