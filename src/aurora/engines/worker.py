@@ -85,6 +85,11 @@ def run_isolated_solver(
         raise WorkerExecutionError("solver worker exceeded its wall-time limit") from exc
     if completed.returncode != 0:
         detail = completed.stderr.strip()[-2000:]
+        try:
+            failure = json.loads(completed.stdout)
+            detail = str(failure.get("error", detail))[-2000:]
+        except json.JSONDecodeError:
+            pass
         raise WorkerExecutionError(
             f"solver worker failed with exit code {completed.returncode}: {detail}"
         )
