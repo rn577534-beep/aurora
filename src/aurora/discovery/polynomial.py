@@ -71,6 +71,8 @@ class SparsePolynomialDiscovery:
         x: ArrayLike,
         y: ArrayLike,
         feature_names: Sequence[str] | None = None,
+        *,
+        split_indices: tuple[ArrayLike, ArrayLike] | None = None,
     ) -> DiscoveryResult:
         """Fit a sparse polynomial candidate and evaluate it on held-out rows."""
         features = np.asarray(x, dtype=float)
@@ -102,7 +104,12 @@ class SparsePolynomialDiscovery:
         ):
             raise ValueError("feature_names must be simple, non-keyword identifiers")
 
-        train_idx, test_idx = self._split(features.shape[0])
+        if split_indices is None:
+            train_idx, test_idx = self._split(features.shape[0])
+        else:
+            train_idx, test_idx = self._validate_split_indices(
+                split_indices, features.shape[0]
+            )
         x_train, x_test = features[train_idx], features[test_idx]
         y_train, y_test = target[train_idx], target[test_idx]
 
@@ -188,6 +195,28 @@ class SparsePolynomialDiscovery:
         test_idx = np.sort(indices[:test_count])
         train_idx = np.sort(indices[test_count:])
         return train_idx, test_idx
+
+
+
+    @staticmethod
+    def _validate_split_indices(
+        split_indices: tuple[ArrayLike, ArrayLike], sample_count: int
+    ) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+        """Validate caller-supplied disjoint train/test rows covering the dataset."""
+        if not isinstance(split_indices, tuple) or len(split_indices) != 2:
+            raise ValueError("split_indices must be a (train_indices, test_indices) tuple")
+        train = np.asarray(split_indices[0], dtype=np.int64).reshape(-1)
+        test = np.asarray(split_indices[1], dtype=np.int64).reshape(-1)
+        if train.size < 2 or test.size < 1:
+            raise ValueError("custom split requires at least two train rows and one test row")
+        combined = np.concatenate((train, test))
+        if np.any(combined < 0) or np.any(combined >= sample_count):
+            raise ValueError("custom split indices are out of range")
+        if np.unique(combined).size != combined.size:
+            raise ValueError("custom split indices must be unique and disjoint")
+        if combined.size != sample_count:
+            raise ValueError("custom split must cover every observation exactly once")
+        return np.sort(train), np.sort(test)
 
     def _build_library(
         self, features: NDArray[np.float64], names: Sequence[str]
