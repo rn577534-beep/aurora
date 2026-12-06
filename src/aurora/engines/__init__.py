@@ -7,6 +7,7 @@ from aurora.engines.manifest import (
     SolverRequest,
     check_solver_compatibility,
     fdtd1d_manifest,
+    fdtd2d_tmz_manifest,
     paraxial_optics_manifest,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "SolverRequest",
     "check_solver_compatibility",
     "fdtd1d_manifest",
+    "fdtd2d_tmz_manifest",
     "paraxial_optics_manifest",
 ]
