@@ -54,7 +54,8 @@ def test_split_is_reproducible():
 
 def test_recovers_two_feature_sparse_equation_with_different_scales():
     x1 = np.linspace(-2.0, 2.0, 300)
-    x2 = np.linspace(-100.0, 100.0, 300)
+    rng = np.random.default_rng(31)
+    x2 = rng.uniform(-100.0, 100.0, 300)
     x = np.column_stack([x1, x2])
     y = 1.5 + 2.0 * x1 - 0.25 * x2
 
