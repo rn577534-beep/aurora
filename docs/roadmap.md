@@ -43,6 +43,7 @@
 - [x] Analytical Yee dispersion relation diagnostic and grid-refinement tests
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium propagation speed
 - [x] Source-free modified-energy conservation check for the leapfrog Yee update
+- [x] Analytical group-velocity diagnostic and grid-refinement tests
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [ ] Solver input/output normalization and unit conventions
 - [ ] Resource accounting and cancellation
