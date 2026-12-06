@@ -26,16 +26,21 @@ A model must retain its status. Suggested statuses are candidate, numerically_ve
 The initial discovery adapters are sparse polynomial regression, optional PySR symbolic regression, and optional PySINDy ODE identification. Planned additions include:
 
 - Bayesian model comparison for uncertainty-aware candidate ranking.
-- Bayesian model comparison for uncertainty-aware candidate ranking.
 - Causal discovery methods only when assumptions and intervention limitations are explicit.
 - Neural differential-equation methods for cases where interpretable closed-form equations are not adequate.
 
 The system should compare methods rather than assume one algorithm is best for every domain.
 
+## Implemented domain adapter: paraxial optics
+
+The first optics adapter composes 2x2 ABCD matrices for ideal free-space sections and thin lenses, transforms Gaussian-beam q parameters, and reports its paraxial assumptions. It is not a full-wave Maxwell solver; apertures, aberrations, polarization, dispersion, and non-paraxial fields remain outside scope.
+
 ## Scientific safeguards
 
 - Keep discovery and evaluation data separate.
 - Record data lineage and dataset license.
+- Represent derivation links and declared source-independence groups; do not infer independence from different publication titles.
+- Preserve pre-registered acceptance thresholds and contradicted outcomes.
 - Preserve failed and contradicted candidates.
 - Check dimensions before interpreting physical equations.
 - Apply conservation laws and symmetries only when justified by the system and regime.
