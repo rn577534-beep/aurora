@@ -1,0 +1,128 @@
+"""One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium.
+
+This is a teaching/research baseline for 1D transverse fields with PEC end walls.
+It is not a 2D/3D Maxwell solver and omits material interfaces, conductivity,
+absorbing boundaries, dispersion, and polarization coupling beyond the 1D mode.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from numpy.typing import NDArray
+
+EPSILON_0 = 8.8541878128e-12
+MU_0 = 1.25663706212e-6
+C_0 = 1.0 / np.sqrt(EPSILON_0 * MU_0)
+
+
+@dataclass(frozen=True)
+class FDTD1DConfig:
+    """Numerical grid, medium, and soft Gaussian current-source settings (SI units)."""
+
+    cells: int
+    steps: int
+    dx: float
+    dt: float
+    source_index: int
+    source_amplitude: float
+    source_center_time: float
+    source_width: float
+    epsilon_r: float = 1.0
+    mu_r: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.cells < 5 or self.steps < 1:
+            raise ValueError("cells must be >= 5 and steps must be >= 1")
+        positive = ("dx", "dt", "source_width", "epsilon_r", "mu_r")
+        for name in positive:
+            value = getattr(self, name)
+            if not np.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be finite and positive")
+        if not np.isfinite(self.source_amplitude):
+            raise ValueError("source_amplitude must be finite")
+        if not np.isfinite(self.source_center_time) or self.source_center_time < 0:
+            raise ValueError("source_center_time must be finite and non-negative")
+        if not 1 <= self.source_index <= self.cells - 2:
+            raise ValueError("source_index must be an interior electric-field cell")
+        if self.courant_number > 1.0:
+            raise ValueError("unstable 1D FDTD grid: Courant number must be <= 1")
+
+    @property
+    def wave_speed(self) -> float:
+        return C_0 / np.sqrt(self.epsilon_r * self.mu_r)
+
+    @property
+    def courant_number(self) -> float:
+        return self.wave_speed * self.dt / self.dx
+
+    @property
+    def impedance(self) -> float:
+        return np.sqrt(MU_0 * self.mu_r / (EPSILON_0 * self.epsilon_r))
+
+
+@dataclass(frozen=True)
+class FDTD1DResult:
+    """Yee-grid fields and diagnostic arrays.
+
+    Electric samples are at integer time steps and grid nodes. Magnetic samples
+    are at half time steps and spatial midpoints; their array shapes therefore differ.
+    """
+
+    x_electric: NDArray[np.float64]
+    x_magnetic: NDArray[np.float64]
+    time_electric: NDArray[np.float64]
+    time_magnetic: NDArray[np.float64]
+    electric_field: NDArray[np.float64]
+    magnetic_field: NDArray[np.float64]
+    discrete_energy: NDArray[np.float64]
+    courant_number: float
+    wave_speed: float
+    impedance: float
+
+
+def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
+    """Run a 1D lossless Yee FDTD simulation with PEC endpoints and a soft pulse."""
+    eps = EPSILON_0 * config.epsilon_r
+    mu = MU_0 * config.mu_r
+    x_e = np.arange(config.cells, dtype=float) * config.dx
+    x_h = x_e[:-1] + 0.5 * config.dx
+    t_e = np.arange(config.steps + 1, dtype=float) * config.dt
+    t_h = (np.arange(config.steps, dtype=float) + 0.5) * config.dt
+
+    electric = np.zeros((config.steps + 1, config.cells), dtype=float)
+    magnetic = np.zeros((config.steps, config.cells - 1), dtype=float)
+    energy = np.zeros(config.steps + 1, dtype=float)
+    for step in range(config.steps):
+        magnetic[step] = magnetic[step - 1] if step else 0.0
+        magnetic[step] -= (config.dt / (mu * config.dx)) * (
+            electric[step, 1:] - electric[step, :-1]
+        )
+        electric[step + 1, 1:-1] = electric[step, 1:-1] - (
+            config.dt / (eps * config.dx)
+        ) * (magnetic[step, 1:] - magnetic[step, :-1])
+        pulse_time = (step + 1) * config.dt
+        normalized = (pulse_time - config.source_center_time) / config.source_width
+        electric[step + 1, config.source_index] += (
+            config.source_amplitude * np.exp(-0.5 * normalized**2)
+        )
+        # PEC end walls: tangential electric field is exactly zero.
+        electric[step + 1, 0] = 0.0
+        electric[step + 1, -1] = 0.0
+        energy[step + 1] = 0.5 * config.dx * (
+            eps * np.sum(electric[step + 1] ** 2)
+            + mu * np.sum(magnetic[step] ** 2)
+        )
+
+    return FDTD1DResult(
+        x_electric=x_e,
+        x_magnetic=x_h,
+        time_electric=t_e,
+        time_magnetic=t_h,
+        electric_field=electric,
+        magnetic_field=magnetic,
+        discrete_energy=energy,
+        courant_number=config.courant_number,
+        wave_speed=config.wave_speed,
+        impedance=config.impedance,
+    )
