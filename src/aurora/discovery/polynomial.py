@@ -108,16 +108,21 @@ class SparsePolynomialDiscovery:
 
         train_library, terms = self._build_library(x_train, names)
         test_library, _ = self._build_library(x_test, names)
-        coefficients = self._fit_sparse(train_library, y_train)
+        column_norms = np.linalg.norm(train_library, axis=0)
+        safe_norms = np.where(column_norms > 0.0, column_norms, 1.0)
+        normalized_library = train_library / safe_norms
+        normalized_test_library = test_library / safe_norms
+        scaled_coefficients = self._fit_sparse(normalized_library, y_train)
+        coefficients = scaled_coefficients / safe_norms
 
-        active = np.flatnonzero(np.abs(coefficients) > 0)
+        active = np.flatnonzero(np.abs(scaled_coefficients) > 0)
         if active.size == 0:
             raise ValueError(
                 "discovery selected no terms; lower threshold or inspect the input data"
             )
 
-        train_prediction = train_library[:, active] @ coefficients[active]
-        test_prediction = test_library[:, active] @ coefficients[active]
+        train_prediction = normalized_library[:, active] @ scaled_coefficients[active]
+        test_prediction = normalized_test_library[:, active] @ scaled_coefficients[active]
         metrics = self._metrics(y_train, train_prediction, y_test, test_prediction)
 
         active_terms = tuple(terms[i] for i in active)
@@ -146,6 +151,10 @@ class SparsePolynomialDiscovery:
                 "threshold": self.threshold,
                 "random_state": self.random_state,
                 "max_iterations": self.max_iterations,
+                "feature_library_terms": int(train_library.shape[1]),
+                "normalized_design_rank": int(np.linalg.matrix_rank(normalized_library)),
+                "normalized_design_condition_number": float(np.linalg.cond(normalized_library)),
+                "coefficient_threshold_space": "L2-normalized feature columns",
             },
         )
 
@@ -201,6 +210,7 @@ class SparsePolynomialDiscovery:
     def _fit_sparse(
         self, design: NDArray[np.float64], target: NDArray[np.float64]
     ) -> NDArray[np.float64]:
+        """Fit on a column-normalized design; threshold is scale-aware."""
         coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
         active = np.ones(coefficients.size, dtype=bool)
 
