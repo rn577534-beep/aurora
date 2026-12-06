@@ -85,3 +85,32 @@ def test_unknown_required_feature_is_not_assumed_to_be_supported():
     )
     assert not report.compatible
     assert any("not declared as supported" in item for item in report.errors)
+
+
+def test_solver_catalog_registers_lists_and_matches_requests():
+    from aurora.engines import SolverCatalog
+
+    catalog = SolverCatalog()
+    catalog.register(fdtd1d_manifest())
+    catalog.register(paraxial_optics_manifest())
+    assert [item["name"] for item in catalog.list_solvers()] == [
+        "fdtd1d-yee", "paraxial-gaussian-optics"
+    ]
+    request = SolverRequest(
+        domain="optics", geometry="paraxial_ray",
+        required_features=("gaussian_beam",),
+    )
+    reports = catalog.compatible_solvers(request)
+    compatible = [name for name, report in reports if report.compatible]
+    assert compatible == ["paraxial-gaussian-optics"]
+
+
+def test_solver_catalog_rejects_duplicates_and_unknown_names():
+    from aurora.engines import SolverCatalog
+
+    catalog = SolverCatalog()
+    catalog.register(fdtd1d_manifest())
+    with pytest.raises(ValueError, match="already registered"):
+        catalog.register(fdtd1d_manifest())
+    with pytest.raises(KeyError, match="unknown solver"):
+        catalog.get("missing")
