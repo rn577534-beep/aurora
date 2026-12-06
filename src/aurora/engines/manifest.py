@@ -187,3 +187,27 @@ class SolverCatalog:
             (manifest.name, check_solver_compatibility(manifest, request))
             for manifest in sorted(self._manifests.values(), key=lambda item: item.name)
         ]
+
+
+def fdtd2d_tmz_manifest() -> SolverManifest:
+    """Manifest for the homogeneous, lossless 2D TMz Yee solver."""
+    return SolverManifest(
+        name="fdtd2d-tmz-yee",
+        version="0.1.0",
+        domain="electromagnetics",
+        geometry="2D_TM_z",
+        required_inputs=("nx", "ny", "steps", "dx", "dy", "dt", "source_i", "source_j",
+                         "source_amplitude", "source_center_time", "source_width"),
+        supported_features=("homogeneous_medium", "lossless_medium", "pec_boundaries",
+                            "soft_gaussian_ez_source", "tmz_polarization"),
+        unsupported_features=("3D_fields", "absorbing_boundaries", "material_interfaces",
+                              "conductivity", "dispersive_materials", "other_polarizations"),
+        input_units=(("dx", "m"), ("dy", "m"), ("dt", "s"),
+                     ("source_center_time", "s"), ("source_width", "s"),
+                     ("source_amplitude", "V/m"), ("epsilon_r", "1"), ("mu_r", "1")),
+        output_units=(("electric_z", "V/m"), ("magnetic_x", "A/m"),
+                      ("magnetic_y", "A/m"), ("discrete_energy", "J")),
+        assumptions=("Homogeneous isotropic lossless medium.",
+                     "TMz polarization on a 2D Yee grid.",
+                     "Perfect-electric-conductor outer boundary."),
+    )
