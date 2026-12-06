@@ -39,6 +39,7 @@
 - [ ] Solver plugin manifest and compatibility checks
 - [ ] Sandboxed worker execution
 - [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
+- [x] One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium (CFL checked)
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [ ] Solver input/output normalization and unit conventions
 - [ ] Resource accounting and cancellation
