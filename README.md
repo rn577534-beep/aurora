@@ -11,6 +11,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Python package and development configuration
 - [x] Explicit model/result data structures
 - [x] Pluggable scientific-engine contract and registry
+- [x] Solver capability manifests, unit declarations, compatibility checks, and solver catalog
 - [x] Baseline sparse polynomial equation-discovery method
 - [x] Train/test evaluation and reproducible random splitting
 - [x] Three-way train/validation/test splitting (random and forward-ordered)
@@ -34,6 +35,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium wave speed
 - [x] Source-free Yee modified-energy conservation diagnostic with initial-field support
 - [x] Analytical Yee numerical group-velocity diagnostic and convergence tests
+- [x] Solver plugin manifests and compatibility checks for the current FDTD and paraxial optics solvers
 - [ ] Independent real-data benchmarks with verified provenance
 
 The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
@@ -168,6 +170,7 @@ src/aurora/
   registry.py               # plugin registration and lookup
   engines/
     base.py                 # common scientific-engine contract
+    manifest.py             # solver capability declarations and compatibility catalog
   discovery/
     polynomial.py           # sparse polynomial equation discovery
     pysr.py                 # optional symbolic-regression adapter
@@ -183,6 +186,27 @@ src/aurora/
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
+
+### Inspect solver capabilities before selecting a simulation engine
+
+```python
+from aurora.engines import SolverCatalog, SolverRequest, fdtd1d_manifest, paraxial_optics_manifest
+
+catalog = SolverCatalog()
+catalog.register(fdtd1d_manifest())
+catalog.register(paraxial_optics_manifest())
+request = SolverRequest(
+    domain="electromagnetics",
+    geometry="1D_transverse",
+    required_features=("homogeneous_medium", "pec_boundaries"),
+    required_inputs=("cells", "steps", "dx", "dt"),
+    input_units=(("dx", "m"), ("dt", "s")),
+)
+for solver_name, report in catalog.compatible_solvers(request):
+    print(solver_name, report.compatible, report.errors)
+```
+
+Compatibility is based only on declared capabilities and exact unit labels. It prevents obvious scope mismatches, but it does not validate solver accuracy, convert units, or establish physical suitability beyond the manifest.
 
 ### Optional PySINDy dynamical-system discovery
 
@@ -214,7 +238,7 @@ Finite-difference derivative estimates can be noisy; use measured derivatives or
 
 ### One-dimensional FDTD electromagnetics
 
-`simulate_fdtd_1d` implements a 1D Yee staggered-grid update for transverse fields in a homogeneous, lossless medium with perfect-electric-conductor end walls and a soft Gaussian pulse source. The configuration rejects Courant numbers above 1. Electric and magnetic arrays are staggered in both space and time. This is a narrow 1D numerical solver, not a general 2D/3D Maxwell engine; absorbing boundaries, material interfaces, conductivity, and dispersive media are not implemented. `fdtd1d_numerical_phase_velocity` and `fdtd1d_numerical_group_velocity` evaluate the Yee scheme's analytical phase- and group-dispersion relations and is tested for the expected convergence toward the physical wave speed as the grid is refined. This validates the dispersion formula, pulse travel time in a homogeneous medium, the resolution trend, and the source-free discrete Yee energy invariant; it is not an independent experimental validation of the full solver.
+`simulate_fdtd_1d` implements a 1D Yee staggered-grid update for transverse fields in a homogeneous, lossless medium with perfect-electric-conductor end walls and a soft Gaussian pulse source. The configuration rejects Courant numbers above 1. Electric and magnetic arrays are staggered in both space and time. This is a narrow 1D numerical solver, not a general 2D/3D Maxwell engine; absorbing boundaries, material interfaces, conductivity, and dispersive media are not implemented. `fdtd1d_numerical_phase_velocity` and `fdtd1d_numerical_group_velocity` evaluate the Yee scheme's analytical phase- and group-dispersion relations and are tested for the expected convergence toward the physical wave speed as the grid is refined. This validates the dispersion formula, pulse travel time in a homogeneous medium, the resolution trend, and the source-free discrete Yee energy invariant; it is not an independent experimental validation of the full solver.
 
 ### Dataset and experiment provenance
 
