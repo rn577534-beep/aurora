@@ -40,3 +40,7 @@ def test_converts_degrees_and_normalizes_velocity_to_si():
     assert normalize_to_si(72.0, unit="km") == pytest.approx(72000.0)
     assert normalize_to_si(12.0, unit="m/s") == pytest.approx(12.0)
     assert normalize_to_si(180.0, unit="deg") == pytest.approx(np.pi)
+
+def test_converts_kilometres_per_hour_to_metres_per_second():
+    assert convert_value(72.0, from_unit="km/h", to_unit="m/s") == pytest.approx(20.0)
+    assert normalize_to_si(72.0, unit="km/h") == pytest.approx(20.0)
