@@ -19,7 +19,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Synthetic benchmark harness and benchmark interpretation guide
 - [x] Optional PySR symbolic-regression adapter
 - [x] Optional PySINDy time-series ODE adapter with forward holdout
-- [x] Execute CI: 27 tests passed; Ruff fix committed, final rerun in progress
+- [x] Execute CI: 28 tests passed and Ruff passed on the latest validated commit
 - [x] Dataset provenance records and immutable experiment manifests
 - [ ] Independent real-data benchmarks with verified provenance
 
