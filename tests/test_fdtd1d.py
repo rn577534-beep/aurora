@@ -205,3 +205,25 @@ def test_fdtd_group_velocity_is_exact_at_unit_courant_including_nyquist():
     assert fdtd1d_numerical_group_velocity(
         wave_speed=speed, dx=dx, dt=dt, wavenumber=np.pi / dx
     ) == pytest.approx(speed)
+
+
+def test_fdtd_execution_budget_reports_steps_and_estimated_memory():
+    from aurora.engines.runtime import ExecutionBudget, ResourceLimitExceeded
+
+    config = _config(steps=5)
+    budget = ExecutionBudget(max_steps=5, max_memory_bytes=10_000_000)
+    result = simulate_fdtd_1d(config, execution_budget=budget)
+    assert result.execution_usage.steps_completed == 5
+    assert result.execution_usage.estimated_peak_memory_bytes > 0
+
+    limited = ExecutionBudget(max_steps=2)
+    with pytest.raises(ResourceLimitExceeded, match="step budget"):
+        simulate_fdtd_1d(config, execution_budget=limited)
+    assert limited.usage().steps_completed == 2
+
+
+def test_fdtd_rejects_memory_budget_before_allocating_field_history():
+    from aurora.engines.runtime import ExecutionBudget, ResourceLimitExceeded
+
+    with pytest.raises(ResourceLimitExceeded, match="memory"):
+        simulate_fdtd_1d(_config(), execution_budget=ExecutionBudget(max_memory_bytes=100))
