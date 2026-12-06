@@ -22,6 +22,10 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Optional PySR symbolic-regression adapter
 - [x] Optional PySINDy time-series ODE adapter with forward holdout
 - [x] Dataset provenance records and immutable experiment manifests
+- [x] Numeric CSV ingestion with SHA-256 source-file fingerprinting
+- [x] Evidence derivation graph with declared source-independence groups
+- [x] Pre-registered held-out falsification checks
+- [x] First paraxial Gaussian-beam optics engine (ABCD matrices)
 - [ ] Independent real-data benchmarks with verified provenance
 
 These utilities have unit tests; this does not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
@@ -120,6 +124,11 @@ src/aurora/
     pysr.py                 # optional symbolic-regression adapter
     pysindy.py              # optional dynamical-system discovery
   provenance.py             # dataset records and experiment manifests
+  evidence.py                # source lineage and declared independence graph
+  ingestion.py               # numeric CSV ingestion and source hashing
+  falsification.py           # pre-registered held-out acceptance checks
+  optics/
+    paraxial.py              # ABCD ray and Gaussian-beam optics
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
@@ -139,6 +148,18 @@ print(result.candidate.equation)
 ```
 
 Finite-difference derivative estimates can be noisy; use measured derivatives or a documented smoothing/derivative method when appropriate.
+
+### Numeric CSV ingestion and evidence lineage
+
+`load_numeric_csv` reads selected finite numeric columns, computes SHA-256 over the exact original file bytes, and returns a `NumericTable` with a `DatasetRecord`. It does not infer units, impute missing values, or certify the declared source/license. The `EvidenceGraph` records derived-from relationships and declared independence groups so multiple reports derived from one underlying source are not automatically counted as independent. Its independence report is only as reliable as the supplied lineage metadata.
+
+### Pre-registered falsification checks
+
+`FalsificationProtocol` freezes RMSE and optional R² acceptance thresholds before evaluation. `evaluate_falsification` reports `contradicted_by_this_test` when a threshold fails and `not_falsified_by_this_test` when it passes. Passing is not proof; the caller must ensure the evaluation dataset is genuinely independent and representative.
+
+### First optics engine: paraxial Gaussian beams
+
+`ParaxialOpticsEngine` composes ideal free-space and thin-lens ABCD matrices and transforms Gaussian-beam q parameters. All lengths and wavelengths are in metres. It is a real, tested first-order optics model under explicit scalar paraxial assumptions—not a full Maxwell/FDTD solver. It omits apertures, aberrations, polarization, dispersion, and non-paraxial effects.
 
 ### Dataset and experiment provenance
 
