@@ -15,8 +15,12 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Train/test evaluation and reproducible random splitting
 - [x] Initial SI dimensional-analysis utility
 - [x] Initial unit tests written
-- [ ] Execute CI and record baseline results
-- [ ] Add full provenance and benchmark reporting
+- [x] Scale-normalized sparse fitting with conditioning diagnostics
+- [x] Synthetic benchmark harness and benchmark interpretation guide
+- [x] Optional PySR symbolic-regression adapter
+- [ ] Implement PySINDy dynamical-system adapter
+- [ ] Execute and record a clean CI run for the latest commit
+- [ ] Add full dataset provenance and independent real-data benchmarks
 
 The checked items describe repository implementation, not scientific validation across all domains.
 
@@ -44,7 +48,7 @@ pytest
 
 ```python
 import numpy as np
-from aurora.discovery.polynomial import SparsePolynomialDiscovery
+from aurora.discovery import SparsePolynomialDiscovery
 
 x = np.linspace(-2, 2, 300).reshape(-1, 1)
 y = 3.0 + 2.0 * x[:, 0] - 0.5 * x[:, 0] ** 2
@@ -79,7 +83,7 @@ docs/
   roadmap.md
 ```
 
-## Scientific limitations
+### Optional PySR symbolic search\n\nInstall the optional discovery dependencies with `pip install -e ".[discovery]"`.\nThen use `from aurora.discovery import PySRDiscovery` and call its `discover(x, y, feature_names=...)` method. PySR may initialize a Julia runtime on first use. See the [PySR documentation](https://astroautomata.com/PySR/) for runtime requirements.\n\n### Run the controlled benchmark\n\n`python scripts/benchmark_discovery.py --samples 2000 --repeats 5`\n\nThis benchmark uses generated mathematical fixtures only; it is not evidence from\nreal experiments. See [benchmarking.md](docs/benchmarking.md).\n\n## Scientific limitations
 
 - The baseline assumes numeric, finite, tabular observations.
 - It searches polynomial terms up to a user-selected degree.
