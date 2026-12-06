@@ -85,3 +85,33 @@ def test_noisy_data_reports_finite_metrics_and_conditioning():
     assert np.isfinite(metrics.test_rmse)
     assert np.isfinite(metrics.test_r2)
     assert np.isfinite(result.candidate.metadata["normalized_design_condition_number"])
+
+
+def test_discovery_accepts_explicit_group_aware_train_test_indices():
+    x = np.linspace(-2.0, 2.0, 40)
+    y = 1.0 + 2.0 * x
+    train = np.arange(0, 30)
+    test = np.arange(30, 40)
+    result = SparsePolynomialDiscovery(
+        degree=1, threshold=1e-9
+    ).discover(x, y, feature_names=["x"], split_indices=(train, test))
+    np.testing.assert_array_equal(result.provenance["train_indices"], train.tolist())
+    np.testing.assert_array_equal(result.provenance["test_indices"], test.tolist())
+    assert result.candidate.metrics.test_rmse < 1e-7
+
+
+@pytest.mark.parametrize(
+    "train, test, message",
+    [
+        ([0, 1, 2], [2, 3, 4, 5, 6, 7], "unique and disjoint"),
+        ([0, 1, 2], [4, 5, 6, 7], "cover every observation"),
+        ([0, 1, 2, 99], [3, 4, 5, 6, 7], "out of range"),
+    ],
+)
+def test_custom_split_rejects_leakage_or_incomplete_partitions(train, test, message):
+    x = np.arange(8, dtype=float)
+    y = 2.0 * x + 1.0
+    with pytest.raises(ValueError, match=message):
+        SparsePolynomialDiscovery(degree=1).discover(
+            x, y, feature_names=["x"], split_indices=(train, test)
+        )
