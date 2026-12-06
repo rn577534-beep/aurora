@@ -204,6 +204,10 @@ def fdtd1d_numerical_group_velocity(
         raise ValueError("1D Courant number must be <= 1")
     if wavenumber * dx > np.pi:
         raise ValueError("wavenumber exceeds the spatial Nyquist limit")
+    # At the 1D limiting Courant number S=1, the Yee dispersion is exact
+    # throughout the resolvable band; handle the Nyquist endpoint's 0/0 limit.
+    if np.isclose(courant, 1.0, rtol=0.0, atol=8 * np.finfo(float).eps):
+        return float(wave_speed)
     phase = 0.5 * wavenumber * dx
     denominator = np.sqrt(1.0 - (courant * np.sin(phase)) ** 2)
     return float(wave_speed * np.cos(phase) / denominator)
