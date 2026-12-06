@@ -42,7 +42,7 @@
 - [x] One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium (CFL checked)
 - [x] Analytical Yee dispersion relation diagnostic and grid-refinement tests
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium propagation speed
-- [ ] Source-free energy-conservation / energy-balance validation against the discrete Yee invariant
+- [x] Source-free modified-energy conservation check for the leapfrog Yee update
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [ ] Solver input/output normalization and unit conventions
 - [ ] Resource accounting and cancellation
