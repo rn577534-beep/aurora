@@ -33,7 +33,7 @@ The system should compare methods rather than assume one algorithm is best for e
 
 ## Implemented domain adapter: paraxial optics
 
-The first optics adapter composes 2x2 ABCD matrices for ideal free-space sections and thin lenses, transforms Gaussian-beam q parameters, and reports its paraxial assumptions. It is not a full-wave Maxwell solver; apertures, aberrations, polarization, dispersion, and non-paraxial fields remain outside scope.
+The first optics adapter composes 2x2 ABCD matrices for ideal free-space sections and thin lenses, transforms Gaussian-beam q parameters, and reports its paraxial assumptions. A separate 1D Yee-grid FDTD adapter models a transverse wave in a homogeneous, lossless medium with PEC end walls and a CFL stability check. It is not a general 2D/3D Maxwell solver; absorbing boundaries, material interfaces, conductivity, dispersion, and general polarization coupling remain outside scope.
 
 ## Scientific safeguards
 
