@@ -39,7 +39,7 @@ def run_isolated_solver(
     configuration: dict[str, Any],
     *,
     timeout_seconds: float = 30.0,
-    memory_limit_bytes: int | None = 1_000_000_000,
+    memory_limit_bytes: int | None = 2_000_000_000,
 ) -> WorkerResult:
     """Run one allowlisted solver in a child process using a JSON-only protocol.
 
