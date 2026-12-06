@@ -34,3 +34,8 @@ def test_rejects_unknown_units_and_nonfinite_values():
 def test_normalization_of_compound_quantity_uses_coherent_si():
     assert normalize_to_si(25.0, unit="mV") == pytest.approx(0.025)
     assert normalize_to_si(2.0, unit="kHz") == pytest.approx(2000.0)
+
+def test_converts_degrees_and_normalizes_velocity_to_si():
+    assert convert_value(180.0, from_unit="deg", to_unit="rad") == pytest.approx(np.pi)
+    assert normalize_to_si(72.0, unit="km") == pytest.approx(72000.0)
+    assert normalize_to_si(12.0, unit="m/s") == pytest.approx(12.0)
