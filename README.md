@@ -1,0 +1,97 @@
+# AURORA — AI Research & Simulation Laboratory
+
+AURORA is an open, modular foundation for AI-assisted scientific research. Its first implementation focuses on **auditable equation discovery**, mathematical model evaluation, and reproducible experiments.
+
+> AURORA proposes candidate models; it does not declare scientific laws. A discovered equation is a hypothesis until independently tested against new observations and, where appropriate, physical experiments.
+
+## Current status
+
+**Milestone 0.1 — Foundation**
+
+- [x] Python package and development configuration
+- [x] Explicit model/result data structures
+- [x] Pluggable scientific-engine contract and registry
+- [x] Baseline sparse polynomial equation-discovery method
+- [x] Train/test evaluation and reproducible random splitting
+- [x] Initial unit tests
+- [ ] Dimensional-analysis constraint engine
+- [ ] Dynamical-system discovery (SINDy adapter)
+- [ ] Symbolic-regression adapter (PySR)
+- [ ] Experiment provenance and benchmark suite
+- [ ] Simulation-engine adapters
+
+The checked items describe repository implementation, not scientific validation across all domains.
+
+## Design principles
+
+1. **Evidence before claims:** distinguish observed data, assumptions, candidate models, and validated results.
+2. **Reproducibility:** record method settings, data split, metrics, and software versions.
+3. **Independent evaluation:** do not score a model only on the data used to discover it.
+4. **Scientific constraints:** add units, symmetries, conservation laws, and boundary conditions only when justified for the domain and system.
+5. **Modularity:** scientific solvers are adapters behind a stable interface; no single solver is expected to model every discipline.
+6. **Human oversight:** high-impact interpretations and real-world experiments require qualified review.
+
+## Quick start
+
+Python 3.10 or newer is required.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+python -m pip install -e ".[dev]"
+pytest
+```
+
+### Discover a simple equation
+
+```python
+import numpy as np
+from aurora.discovery.polynomial import SparsePolynomialDiscovery
+
+x = np.linspace(-2, 2, 300).reshape(-1, 1)
+y = 3.0 + 2.0 * x[:, 0] - 0.5 * x[:, 0] ** 2
+
+engine = SparsePolynomialDiscovery(degree=2, threshold=1e-8)
+result = engine.discover(x, y, feature_names=["x"])
+
+print(result.equation)
+print(result.metrics)
+```
+
+The baseline searches a bounded polynomial feature library. It is intentionally not a universal symbolic-regression system and cannot infer arbitrary mechanisms or establish causality.
+
+## Package layout
+
+```text
+src/aurora/
+  models.py                 # candidate model and evaluation records
+  registry.py               # plugin registration and lookup
+  engines/
+    base.py                 # common simulation/discovery engine contract
+  discovery/
+    polynomial.py           # sparse polynomial equation discovery
+tests/
+  test_polynomial_discovery.py
+```
+
+## Scientific limitations
+
+- The baseline assumes numeric, finite, tabular observations.
+- It searches polynomial terms up to a user-selected degree.
+- It is sensitive to scaling, noise, sample coverage, and feature selection.
+- A good held-out fit does not prove a model is physically correct or novel.
+- The current implementation does not infer units, causal direction, hidden variables, or governing PDEs.
+- Do not use outputs as a substitute for domain-expert review or experimental validation.
+
+## Roadmap
+
+1. Model provenance, dataset schemas, and benchmark fixtures.
+2. Dimensional and domain-specific constraint checking.
+3. SINDy and PySR adapters behind the same discovery interface.
+4. Independent validation, uncertainty and falsification workflows.
+5. Multiphysics orchestration and solver plugins.
+6. Research-agent orchestration with approval gates.
+
+## License
+
+MIT. Third-party solver adapters will retain their upstream licenses and attribution requirements.
