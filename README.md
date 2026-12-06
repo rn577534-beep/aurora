@@ -89,7 +89,7 @@ worker_result = run_isolated_solver(
         "source_center_time": 30e-12, "source_width": 8e-12,
     },
     timeout_seconds=20,
-    memory_limit_bytes=1_000_000_000,
+    memory_limit_bytes=2_000_000_000,
 )
 print(worker_result.summary)
 ```
