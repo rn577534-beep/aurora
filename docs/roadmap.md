@@ -39,6 +39,7 @@
 - [ ] Solver plugin manifest and compatibility checks
 - [ ] Sandboxed worker execution
 - [x] First paraxial Gaussian-beam optics adapter (ABCD matrices)
+- [x] Gaussian-beam propagation benchmark against analytical Rayleigh-range relations
 - [x] One-dimensional Yee-grid FDTD solver for a homogeneous, lossless medium (CFL checked)
 - [x] Analytical Yee dispersion relation diagnostic and grid-refinement tests
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium propagation speed
