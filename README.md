@@ -6,7 +6,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 
 ## Current status
 
-**Current stage — Discovery, validation and reproducibility foundation (M0.2–M0.3)**
+**Current stage — Discovery, validation and early simulation infrastructure (M0.2–M0.4)**
 
 - [x] Python package and development configuration
 - [x] Explicit model/result data structures
@@ -35,10 +35,81 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Gaussian-pulse travel-time benchmark against homogeneous-medium wave speed
 - [x] Source-free Yee modified-energy conservation diagnostic with initial-field support
 - [x] Analytical Yee numerical group-velocity diagnostic and convergence tests
-- [x] Solver plugin manifests and compatibility checks for the current FDTD and paraxial optics solvers
+- [x] Solver plugin manifests and compatibility checks for 1D FDTD, 2D TMz FDTD, and paraxial optics
+- [x] Explicit unit conversion and normalization for supported SI units
+- [x] Cooperative step/time/memory budgeting and cancellation hooks
+- [x] JSON-only allowlisted subprocess worker with timeout and optional POSIX address-space limit (not a hardened sandbox)
+- [x] 2D TMz Yee-grid FDTD solver foundation with 2D CFL condition and PEC boundaries
+- [x] Reproducible UCI Airfoil Self-Noise data acquisition and grouped-holdout benchmark scripts
 - [ ] Independent real-data benchmarks with verified provenance
 
 The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
+
+### Explicit SI unit conversion
+
+```python
+from aurora.units import convert_value, normalize_to_si
+
+length_m = convert_value(12.5, from_unit="cm", to_unit="m")
+angle_rad = normalize_to_si(45.0, unit="deg")
+velocity_m_s = normalize_to_si(72.0, unit="km/h")  # only registered units are accepted
+```
+
+AURORA never guesses units. Only explicitly registered units can be converted; incompatible dimensions and non-finite values are rejected. The supported unit table is intentionally limited and must be extended deliberately. Decibel values are logarithmic and are not treated as linearly scalable SI quantities.
+
+### Simulation resource budgets and cancellation
+
+```python
+from aurora.engines.runtime import CancellationToken, ExecutionBudget
+from aurora.electromagnetics import FDTD1DConfig, simulate_fdtd_1d
+
+cancel = CancellationToken()
+budget = ExecutionBudget(
+    max_steps=1000,
+    max_runtime_seconds=10,
+    max_memory_bytes=64_000_000,
+    cancellation_token=cancel,
+)
+result = simulate_fdtd_1d(config, execution_budget=budget)
+print(result.execution_usage)
+```
+
+Budgets are cooperative: solvers check them at iteration boundaries. Memory is an estimate of solver-owned arrays, not process-wide resident memory. Time limits cannot interrupt a blocked native call.
+
+### Isolated solver worker
+
+```python
+from aurora.engines.worker import run_isolated_solver
+
+worker_result = run_isolated_solver(
+    "fdtd1d_summary",
+    {
+        "cells": 101, "steps": 100, "dx": 1e-3, "dt": 2e-12,
+        "source_index": 25, "source_amplitude": 1.0,
+        "source_center_time": 30e-12, "source_width": 8e-12,
+    },
+    timeout_seconds=20,
+    memory_limit_bytes=1_000_000_000,
+)
+print(worker_result.summary)
+```
+
+The worker accepts only JSON configuration and fixed allowlisted task names; it does not load arbitrary Python code. It provides process separation, timeout, and optional POSIX address-space limits, but it is **not a hardened security sandbox** and does not isolate network, filesystem, or kernel access.
+
+### Two-dimensional TMz electromagnetics
+
+`FDTD2DTMzConfig` and `simulate_fdtd_2d_tmz` implement a 2D TMz Yee-grid baseline with staggered Ez/Hx/Hy fields, a soft Gaussian Ez source, PEC outer walls, and the 2D Courant condition. The model is homogeneous and lossless; it does not yet include absorbing boundaries, material interfaces, conductivity, dispersive materials, TEz mode, or 3D fields. It retains complete field history, so memory grows with time steps and grid area.
+
+### Real experimental dataset pathway
+
+AURORA now includes a reproducible fetcher for the UCI Airfoil Self-Noise dataset, a NASA wind-tunnel measurement dataset distributed by UCI. It records source/archive/extracted/CSV SHA-256 hashes, the CC BY 4.0 license declaration, citation, retrieval timestamp, units, and row count. The benchmark holds out complete recorded experimental-condition groups rather than randomly splitting individual frequency rows.
+
+```bash
+python scripts/fetch_airfoil_dataset.py
+python scripts/benchmark_airfoil_real_data.py --repeats 5
+```
+
+The acquisition and benchmark pipeline are implemented, but the upstream archive has not yet been downloaded and benchmarked in the current CI run. Until that run is performed, no real-data metric is claimed. Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
 
 ## Design principles
 
@@ -182,7 +253,7 @@ src/aurora/
   optics/
     paraxial.py             # ABCD ray and Gaussian-beam optics
   electromagnetics/
-    fdtd1d.py               # 1D Yee-grid FDTD solver
+    fdtd1d.py               # 1D Yee-grid FDTD solver\n    fdtd2d.py               # 2D TMz Yee-grid FDTD solver
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
@@ -266,7 +337,7 @@ This benchmark uses generated mathematical fixtures only; it is not evidence fro
 - Multi-dataset independence groups and transformation declarations are only as trustworthy as their supplied metadata.
 - Do not use outputs as a substitute for domain-expert review or experimental validation.
 
-## Roadmap
+## Real-data and simulation scripts\n\n- `scripts/fetch_airfoil_dataset.py` downloads and validates the official UCI archive.\n- `scripts/benchmark_airfoil_real_data.py` runs repeated grouped holdouts on that dataset.\n- `scripts/benchmark_discovery.py` remains a separate synthetic benchmark.\n\n## Roadmap
 
 1. Model provenance, dataset schemas, and benchmark fixtures.
 2. Expand dimensional and domain-specific constraint checking.
