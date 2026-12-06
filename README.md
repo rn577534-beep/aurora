@@ -18,9 +18,10 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Scale-normalized sparse fitting with conditioning diagnostics
 - [x] Synthetic benchmark harness and benchmark interpretation guide
 - [x] Optional PySR symbolic-regression adapter
-- [ ] Implement PySINDy dynamical-system adapter
+- [x] Optional PySINDy time-series ODE adapter with forward holdout
 - [ ] Execute and record a clean CI run for the latest commit
-- [ ] Add full dataset provenance and independent real-data benchmarks
+- [x] Dataset provenance records and immutable experiment manifests
+- [ ] Independent real-data benchmarks with verified provenance
 
 The checked items describe repository implementation, not scientific validation across all domains.
 
@@ -72,10 +73,15 @@ src/aurora/
     base.py                 # common scientific-engine contract
   discovery/
     polynomial.py           # sparse polynomial equation discovery
+    pysr.py                 # optional symbolic-regression adapter
+    pysindy.py              # optional dynamical-system discovery
+  provenance.py             # dataset records and experiment manifests
   constraints/
     dimensions.py            # SI dimensional consistency checks
 tests/
   test_polynomial_discovery.py
+  test_pysindy_discovery.py
+  test_provenance.py
   test_dimensions.py
   test_registry.py
 docs/
@@ -83,7 +89,39 @@ docs/
   roadmap.md
 ```
 
-### Optional PySR symbolic search\n\nInstall the optional discovery dependencies with `pip install -e ".[discovery]"`.\nThen use `from aurora.discovery import PySRDiscovery` and call its `discover(x, y, feature_names=...)` method. PySR may initialize a Julia runtime on first use. See the [PySR documentation](https://astroautomata.com/PySR/) for runtime requirements.\n\n### Run the controlled benchmark\n\n`python scripts/benchmark_discovery.py --samples 2000 --repeats 5`\n\nThis benchmark uses generated mathematical fixtures only; it is not evidence from\nreal experiments. See [benchmarking.md](docs/benchmarking.md).\n\n## Scientific limitations
+### Optional PySINDy dynamical-system discovery
+
+PySINDy accepts a uniformly sampled state trajectory. Install the discovery extra, then:
+
+```python
+import numpy as np
+from aurora.discovery import PySINDyDiscovery
+
+t = np.arange(1000) * 0.01
+states = np.exp(-t)  # example signal for API demonstration only
+result = PySINDyDiscovery(dt=0.01, degree=2).discover(states)
+print(result.candidate.equation)
+```
+
+This uses a forward-in-time holdout. Finite-difference derivative estimates can be noisy; use measured derivatives or a documented smoothing/derivative method when appropriate. This example is synthetic, not empirical evidence.
+
+### Dataset and experiment provenance
+
+`DatasetRecord` requires a source URI, declared license, retrieval timestamp, and SHA-256 digest. `ExperimentRecord` stores engine/version, dataset identifiers, run configuration, and a stable configuration hash. These records improve traceability but do not independently verify a source's authenticity or license.
+
+### Optional PySR symbolic search
+
+Install the optional discovery dependencies with `pip install -e ".[discovery]"`.
+Then use `from aurora.discovery import PySRDiscovery` and call its `discover(x, y, feature_names=...)` method. PySR may initialize a Julia runtime on first use. See the [PySR documentation](https://astroautomata.com/PySR/) for runtime requirements.
+
+### Run the controlled benchmark
+
+`python scripts/benchmark_discovery.py --samples 2000 --repeats 5`
+
+This benchmark uses generated mathematical fixtures only; it is not evidence from
+real experiments. See [benchmarking.md](docs/benchmarking.md).
+
+## Scientific limitations
 
 - The baseline assumes numeric, finite, tabular observations.
 - It searches polynomial terms up to a user-selected degree.
