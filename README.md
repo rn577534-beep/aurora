@@ -114,23 +114,30 @@ print(report.to_dict())
 
 Each dataset is scored separately; the report includes equal-weight macro RMSE, the worst-performing dataset, per-dataset sample counts, and declared independence groups. It does not pool rows. Independence labels are user-supplied metadata, not verified facts.
 
-### Audit data transformations
+### Audit transformations and bind experiment manifests
 
 ```python
-from aurora.audit import TransformationAuditTrail, TransformationRecord
+from aurora.ingestion import load_numeric_csv
 
-trail = TransformationAuditTrail(initial_dataset_sha256)
-trail.append(TransformationRecord(
-    operation="unit_conversion",
-    input_sha256=initial_dataset_sha256,
-    output_sha256=converted_dataset_sha256,
-    parameters={"factor": 1000},
-    code_reference="analysis.convert_units:v1",
-))
-assert trail.verify()
+table = load_numeric_csv(
+    "measurements.csv", dataset_id="run-data", title="Measurements",
+    source_uri="https://example.org/measurements.csv", license="CC0-1.0",
+    retrieved_at="2026-12-07T12:00:00+00:00",
+)
+
+# Apply the operation yourself, then pass the resulting columns to AURORA.
+derived = table.apply_declared_transformation(
+    {"time": table.columns["time"], "value": table.columns["value"] * 1000},
+    operation="scale_value", parameters={"column": "value", "factor": 1000},
+    code_reference="analysis.scale:v1",
+)
+manifest = derived.create_experiment_record(
+    experiment_id="experiment-001", engine_name="sparse-polynomial",
+    engine_version="0.1.0", configuration={"degree": 2}, random_seed=42,
+)
 ```
 
-The caller computes the exact input/output digests and records each step in sequence. The chain detects missing or disconnected records, but cannot prove that the declared operation was actually performed or that its implementation is scientifically appropriate.
+AURORA fingerprints the derived numeric columns, chains the digest to the original CSV bytes, and embeds both initial/current digests and the full declared audit trail in the experiment configuration hash. The caller still performs the transformation; the audit record does not prove that the operation was executed correctly.
 
 ### Conditional coefficient uncertainty
 
@@ -162,10 +169,12 @@ src/aurora/
     pysindy.py              # optional dynamical-system discovery
   provenance.py             # dataset records and experiment manifests
   evidence.py               # source lineage and declared independence graph
-  ingestion.py              # numeric CSV ingestion and source hashing
+  ingestion.py              # numeric CSV ingestion, transformations, experiment binding
   falsification.py          # pre-registered held-out acceptance checks
   optics/
     paraxial.py             # ABCD ray and Gaussian-beam optics
+  electromagnetics/
+    fdtd1d.py               # 1D Yee-grid FDTD solver
   constraints/
     dimensions.py           # SI dimensional consistency checks
 ```
@@ -198,7 +207,11 @@ Finite-difference derivative estimates can be noisy; use measured derivatives or
 
 `ParaxialOpticsEngine` composes ideal free-space and thin-lens ABCD matrices and transforms Gaussian-beam q parameters. All lengths and wavelengths are in metres. It is a real, tested first-order optics model under explicit scalar paraxial assumptions—not a full Maxwell/FDTD solver. It omits apertures, aberrations, polarization, dispersion, and non-paraxial effects.
 
-### One-dimensional FDTD electromagnetics\n\n\`simulate_fdtd_1d\` implements a 1D Yee staggered-grid update for transverse fields in a homogeneous, lossless medium with perfect-electric-conductor end walls and a soft Gaussian pulse source. The configuration rejects Courant numbers above 1. Electric and magnetic arrays are staggered in both space and time. This is a narrow 1D numerical solver, not a general 2D/3D Maxwell engine; absorbing boundaries, material interfaces, conductivity, and dispersive media are not implemented.\n\n### Dataset and experiment provenance
+### One-dimensional FDTD electromagnetics
+
+`simulate_fdtd_1d` implements a 1D Yee staggered-grid update for transverse fields in a homogeneous, lossless medium with perfect-electric-conductor end walls and a soft Gaussian pulse source. The configuration rejects Courant numbers above 1. Electric and magnetic arrays are staggered in both space and time. This is a narrow 1D numerical solver, not a general 2D/3D Maxwell engine; absorbing boundaries, material interfaces, conductivity, and dispersive media are not implemented.
+
+### Dataset and experiment provenance
 
 `DatasetRecord` requires a source URI, declared license, retrieval timestamp, and SHA-256 digest. `ExperimentRecord` stores engine/version, dataset identifiers, run configuration, and a stable configuration hash. These records improve traceability but do not independently verify a source's authenticity or license.
 
