@@ -188,3 +188,22 @@ def fdtd1d_numerical_phase_velocity(
     argument = courant * np.sin(0.5 * wavenumber * dx)
     omega = (2.0 / dt) * np.arcsin(np.clip(argument, -1.0, 1.0))
     return float(omega / wavenumber)
+
+
+def fdtd1d_numerical_group_velocity(
+    *, wave_speed: float, dx: float, dt: float, wavenumber: float
+) -> float:
+    """Return d(omega)/d(k) for the 1D Yee scheme's numerical dispersion relation."""
+    values = (wave_speed, dx, dt, wavenumber)
+    if any(not np.isfinite(value) for value in values):
+        raise ValueError("wave_speed, dx, dt, and wavenumber must be finite")
+    if wave_speed <= 0 or dx <= 0 or dt <= 0 or wavenumber < 0:
+        raise ValueError("wave_speed, dx, and dt must be positive; wavenumber non-negative")
+    courant = wave_speed * dt / dx
+    if courant > 1.0:
+        raise ValueError("1D Courant number must be <= 1")
+    if wavenumber * dx > np.pi:
+        raise ValueError("wavenumber exceeds the spatial Nyquist limit")
+    phase = 0.5 * wavenumber * dx
+    denominator = np.sqrt(1.0 - (courant * np.sin(phase)) ** 2)
+    return float(wave_speed * np.cos(phase) / denominator)
