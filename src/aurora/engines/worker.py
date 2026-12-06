@@ -72,7 +72,7 @@ def run_isolated_solver(
 
     try:
         completed = subprocess.run(
-            [sys.executable, "-m", "aurora.worker"],
+            [sys.executable, "-m", "aurora.engines.worker"],
             input=request,
             text=True,
             capture_output=True,
