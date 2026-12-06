@@ -23,10 +23,9 @@ A model must retain its status. Suggested statuses are candidate, numerically_ve
 
 ## Discovery methods
 
-The first baseline is sparse polynomial regression over a finite feature library. Planned adapters include:
+The initial discovery adapters are sparse polynomial regression, optional PySR symbolic regression, and optional PySINDy ODE identification. Planned additions include:
 
-- PySR for symbolic regression.
-- PySINDy for sparse identification of nonlinear dynamics.
+- Bayesian model comparison for uncertainty-aware candidate ranking.
 - Bayesian model comparison for uncertainty-aware candidate ranking.
 - Causal discovery methods only when assumptions and intervention limitations are explicit.
 - Neural differential-equation methods for cases where interpretable closed-form equations are not adequate.
