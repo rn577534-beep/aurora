@@ -172,3 +172,25 @@ def test_fdtd_source_free_initial_magnetic_field_is_supported():
     invariant = result.yee_modified_energy
     relative_drift = (np.max(invariant) - np.min(invariant)) / abs(invariant[0])
     assert relative_drift < 1e-10
+
+
+def test_fdtd_numerical_group_velocity_limits_and_grid_refinement():
+    from aurora.electromagnetics import fdtd1d_numerical_group_velocity
+
+    speed = 299_792_458.0
+    dx = 1e-3
+    dt = 0.8 * dx / speed
+    wavenumber = 2 * np.pi / 0.1
+    coarse = fdtd1d_numerical_group_velocity(
+        wave_speed=speed, dx=dx, dt=dt, wavenumber=wavenumber
+    )
+    fine = fdtd1d_numerical_group_velocity(
+        wave_speed=speed, dx=dx / 2, dt=dt / 2, wavenumber=wavenumber
+    )
+    assert abs(fine - speed) < abs(coarse - speed)
+    assert fdtd1d_numerical_group_velocity(
+        wave_speed=speed, dx=dx, dt=dt, wavenumber=0.0
+    ) == pytest.approx(speed)
+    assert fdtd1d_numerical_group_velocity(
+        wave_speed=speed, dx=dx, dt=dt, wavenumber=np.pi / dx
+    ) == pytest.approx(0.0, abs=1e-8)
