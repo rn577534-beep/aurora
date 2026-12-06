@@ -126,3 +126,29 @@ def simulate_fdtd_1d(config: FDTD1DConfig) -> FDTD1DResult:
         wave_speed=config.wave_speed,
         impedance=config.impedance,
     )
+
+
+def fdtd1d_numerical_phase_velocity(
+    *, wave_speed: float, dx: float, dt: float, wavenumber: float
+) -> float:
+    """Return the Yee scheme's 1D numerical phase velocity from its dispersion relation.
+
+    For a homogeneous lossless medium, sin(omega*dt/2) = S*sin(k*dx/2),
+    where S = wave_speed*dt/dx. The spatial Nyquist limit is k*dx <= pi.
+    This is a grid-dispersion diagnostic, not a measured solver error estimate.
+    """
+    values = (wave_speed, dx, dt, wavenumber)
+    if any(not np.isfinite(value) for value in values):
+        raise ValueError("wave_speed, dx, dt, and wavenumber must be finite")
+    if wave_speed <= 0 or dx <= 0 or dt <= 0 or wavenumber < 0:
+        raise ValueError("wave_speed, dx, and dt must be positive; wavenumber non-negative")
+    courant = wave_speed * dt / dx
+    if courant > 1.0:
+        raise ValueError("1D Courant number must be <= 1")
+    if wavenumber * dx > np.pi:
+        raise ValueError("wavenumber exceeds the spatial Nyquist limit")
+    if wavenumber == 0:
+        return wave_speed
+    argument = courant * np.sin(0.5 * wavenumber * dx)
+    omega = (2.0 / dt) * np.arcsin(np.clip(argument, -1.0, 1.0))
+    return float(omega / wavenumber)
