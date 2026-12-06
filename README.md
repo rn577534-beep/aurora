@@ -6,24 +6,25 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 
 ## Current status
 
-**Current stage — Discovery and reproducibility foundation (M0.2–M0.3)**
+**Current stage — Discovery, validation and reproducibility foundation (M0.2–M0.3)**
 
 - [x] Python package and development configuration
 - [x] Explicit model/result data structures
 - [x] Pluggable scientific-engine contract and registry
 - [x] Baseline sparse polynomial equation-discovery method
 - [x] Train/test evaluation and reproducible random splitting
+- [x] Three-way train/validation/test splitting (random and forward-ordered)
+- [x] Residual diagnostics and transparent AICc/RMSE candidate comparison
+- [x] Conditional bootstrap coefficient intervals for fixed linear designs
 - [x] Initial SI dimensional-analysis utility
-- [x] Initial unit tests written
 - [x] Scale-normalized sparse fitting with conditioning diagnostics
 - [x] Synthetic benchmark harness and benchmark interpretation guide
 - [x] Optional PySR symbolic-regression adapter
 - [x] Optional PySINDy time-series ODE adapter with forward holdout
-- [x] Execute CI: 28 tests passed and Ruff passed on the latest validated commit
 - [x] Dataset provenance records and immutable experiment manifests
 - [ ] Independent real-data benchmarks with verified provenance
 
-The checked items describe repository implementation, not scientific validation across all domains.
+These utilities have unit tests; this does not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
 
 ## Design principles
 
@@ -40,7 +41,7 @@ Python 3.10 or newer is required.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 python -m pip install -e ".[dev]"
 pytest
 ```
@@ -56,18 +57,61 @@ y = 3.0 + 2.0 * x[:, 0] - 0.5 * x[:, 0] ** 2
 
 engine = SparsePolynomialDiscovery(degree=2, threshold=1e-8)
 result = engine.discover(x, y, feature_names=["x"])
-
 print(result.candidate.equation)
 print(result.candidate.metrics)
 ```
 
-The baseline searches a bounded polynomial feature library. It is intentionally not a universal symbolic-regression system and cannot infer arbitrary mechanisms or establish causality.
+### Split data without mixing future observations into training
+
+```python
+from aurora.validation import make_split
+
+split = make_split(
+    sample_count=1000,
+    strategy="forward",  # rows must already be time-ordered
+    validation_fraction=0.15,
+    test_fraction=0.15,
+)
+train_rows = split.train
+validation_rows = split.validation
+final_test_rows = split.test
+```
+
+Use validation data for model/setting selection and keep the test set untouched until final evaluation. For repeated measurements, subjects, devices, sites, or experiments, ordinary row splitting may leak information: create group-aware splits appropriate to the experimental design. The forward splitter only preserves row order; it cannot infer timestamps or prevent leakage from preprocessing.
+
+### Inspect residuals and compare candidates
+
+```python
+from aurora.evaluation import residual_diagnostics, compare_candidates
+
+diagnostics = residual_diagnostics(observed, predicted)
+ranking = compare_candidates(
+    observed,
+    [("model_a", prediction_a, 3), ("model_b", prediction_b, 5)],
+)
+```
+
+Residual checks are descriptive. AICc uses an independent Gaussian-error likelihood approximation and should not be used uncritically for correlated, heteroscedastic, non-Gaussian, or otherwise structured errors. Candidate rankings are not proof of physical validity.
+
+### Conditional coefficient uncertainty
+
+```python
+from aurora.evaluation import bootstrap_linear_coefficient_intervals
+
+intervals = bootstrap_linear_coefficient_intervals(
+    design_matrix, target, repetitions=1000, confidence=0.95
+)
+```
+
+These percentile intervals condition on the exact design matrix and row-resampling scheme. They do not include feature-selection uncertainty, model-form uncertainty, systematic measurement error, or dependence between observations. Choose a block/cluster/bootstrap design when the data require it.
 
 ## Package layout
 
 ```text
 src/aurora/
   models.py                 # candidate model and evaluation records
+  validation.py             # train/validation/test split strategies
+  evaluation.py             # residual checks, candidate ranking, bootstrap intervals
   registry.py               # plugin registration and lookup
   engines/
     base.py                 # common scientific-engine contract
@@ -77,16 +121,7 @@ src/aurora/
     pysindy.py              # optional dynamical-system discovery
   provenance.py             # dataset records and experiment manifests
   constraints/
-    dimensions.py            # SI dimensional consistency checks
-tests/
-  test_polynomial_discovery.py
-  test_pysindy_discovery.py
-  test_provenance.py
-  test_dimensions.py
-  test_registry.py
-docs/
-  architecture.md
-  roadmap.md
+    dimensions.py           # SI dimensional consistency checks
 ```
 
 ### Optional PySINDy dynamical-system discovery
@@ -98,12 +133,12 @@ import numpy as np
 from aurora.discovery import PySINDyDiscovery
 
 t = np.arange(1000) * 0.01
-states = np.exp(-t)  # example signal for API demonstration only
+states = np.exp(-t)  # synthetic API example only
 result = PySINDyDiscovery(dt=0.01, degree=2).discover(states)
 print(result.candidate.equation)
 ```
 
-This uses a forward-in-time holdout. Finite-difference derivative estimates can be noisy; use measured derivatives or a documented smoothing/derivative method when appropriate. This example is synthetic, not empirical evidence.
+Finite-difference derivative estimates can be noisy; use measured derivatives or a documented smoothing/derivative method when appropriate.
 
 ### Dataset and experiment provenance
 
@@ -111,15 +146,13 @@ This uses a forward-in-time holdout. Finite-difference derivative estimates can 
 
 ### Optional PySR symbolic search
 
-Install the optional discovery dependencies with `pip install -e ".[discovery]"`.
-Then use `from aurora.discovery import PySRDiscovery` and call its `discover(x, y, feature_names=...)` method. PySR may initialize a Julia runtime on first use. See the [PySR documentation](https://astroautomata.com/PySR/) for runtime requirements.
+Install the optional discovery dependencies with `pip install -e ".[discovery]"`. Then use `from aurora.discovery import PySRDiscovery` and call its `discover(x, y, feature_names=...)` method. PySR may initialize a Julia runtime on first use. See the [PySR documentation](https://astroautomata.com/PySR/) for runtime requirements.
 
 ### Run the controlled benchmark
 
 `python scripts/benchmark_discovery.py --samples 2000 --repeats 5`
 
-This benchmark uses generated mathematical fixtures only; it is not evidence from
-real experiments. See [benchmarking.md](docs/benchmarking.md).
+This benchmark uses generated mathematical fixtures only; it is not evidence from real experiments. See [benchmarking.md](docs/benchmarking.md).
 
 ## Scientific limitations
 
@@ -129,6 +162,7 @@ real experiments. See [benchmarking.md](docs/benchmarking.md).
 - A good held-out fit does not prove a model is physically correct or novel.
 - The current implementation does not infer units from raw data, causal direction, hidden variables, or governing PDEs.
 - Dimensional checks support a limited set of symbolic expression types and require the researcher to supply correct variable dimensions.
+- Bootstrap intervals depend on the resampling scheme and are conditional on a fixed feature/model specification.
 - Do not use outputs as a substitute for domain-expert review or experimental validation.
 
 ## Roadmap
