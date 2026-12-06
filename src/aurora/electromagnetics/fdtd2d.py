@@ -114,7 +114,7 @@ def simulate_fdtd_2d_tmz(
 
     for step in range(config.steps):
         if execution_budget is not None:
-            execution_budget.consume_step()
+            execution_budget.check_step_available()
         if step:
             hx[step] = hx[step - 1]
             hy[step] = hy[step - 1]
@@ -142,6 +142,8 @@ def simulate_fdtd_2d_tmz(
             eps * np.sum(ez[step + 1] ** 2)
             + mu * (np.sum(hx[step] ** 2) + np.sum(hy[step] ** 2))
         )
+        if execution_budget is not None:
+            execution_budget.consume_step()
 
     return FDTD2DTMzResult(
         x_electric=x,
