@@ -8,25 +8,28 @@
 - [x] Deterministic held-out evaluation
 - [x] SI dimensional-analysis utility
 - [x] Initial unit tests
-- [x] Execute CI and record baseline results (28 tests and Ruff passed on validated commit)
 
 ## M0.2 — Discovery quality
-- [x] Add exact/noisy synthetic equation-recovery tests and a repeatable benchmark harness
-- [x] Add feature-column normalization and design rank/condition diagnostics
-- [x] Add forward-chaining time holdout for dynamical-system discovery
-- [ ] Add general train/validation/test strategies for static regression
-- [x] Add optional PySR symbolic-regression adapter
-- [x] Add optional PySINDy adapter for dynamical systems
-- [x] Report selected-term complexity and percentile benchmark intervals across repeated seeds
-- [ ] Add calibrated coefficient/model uncertainty
-- [ ] Add literature-based duplicate/novelty review workflow
+- [x] Exact/noisy synthetic equation-recovery tests and repeatable benchmark harness
+- [x] Feature-column normalization and design rank/condition diagnostics
+- [x] Forward-chaining time holdout for dynamical-system discovery
+- [x] General random and forward train/validation/test split utility
+- [x] Optional PySR symbolic-regression adapter
+- [x] Optional PySINDy adapter for dynamical systems
+- [x] Selected-term complexity and percentile benchmark intervals
+- [x] Residual bias, spread, lag-1 correlation and outlier diagnostics
+- [x] Candidate comparison using RMSE and AICc heuristic
+- [x] Conditional percentile bootstrap intervals for fixed linear designs
+- [ ] Calibration against real, independently sourced experimental datasets
+- [ ] Feature-selection/model-form uncertainty and coverage calibration
+- [ ] Literature-based duplicate/novelty review workflow
 
 ## M0.3 — Evidence and experiment records
 - [x] Dataset provenance record with source, license, timestamp, and SHA-256
 - [x] Experiment manifest with deterministic configuration hash
 - [ ] Source independence and derivation graph
-- [x] Initial reproducible experiment manifest
-- [ ] Benchmark report generation
+- [ ] Automated benchmark report generation
+- [ ] Verified dataset ingestion and transformation audit trail
 
 ## M0.4 — Simulation adapters
 - [ ] Solver plugin manifest and compatibility checks
@@ -49,4 +52,4 @@
 - [ ] Domain-specific validation suites
 - [ ] Security, access control, and operational monitoring
 
-Milestones are gated by tests and documented evidence. No milestone is complete merely because files or interfaces exist.
+Milestones are gated by tests and documented evidence. No milestone is complete merely because files or interfaces exist. Synthetic unit tests verify software behavior, not scientific accuracy.
