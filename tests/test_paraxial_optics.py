@@ -61,3 +61,29 @@ def test_engine_rejects_untyped_element_sequence():
     payload = ParaxialOpticsInput(GaussianBeamState(1j, 500e-9), (object(),))
     with pytest.raises(ValueError, match="ABCDMatrix"):
         engine.run(payload)
+
+
+def test_gaussian_beam_radius_matches_rayleigh_range_formula():
+    import numpy as np
+
+    wavelength = 1064e-9
+    rayleigh_range = 0.025
+    waist_radius = np.sqrt(wavelength * rayleigh_range / np.pi)
+    beam = GaussianBeamState(1j * rayleigh_range, wavelength)
+    assert beam.waist_radius == pytest.approx(waist_radius)
+    distance = 0.04
+    propagated = beam.through(free_space(distance))
+    expected_radius = waist_radius * np.sqrt(
+        1.0 + (distance / rayleigh_range) ** 2
+    )
+    assert propagated.waist_radius == pytest.approx(expected_radius)
+    expected_curvature = distance * (
+        1.0 + (rayleigh_range / distance) ** 2
+    )
+    assert propagated.wavefront_radius == pytest.approx(expected_curvature)
+
+
+def test_abcd_composition_preserves_unit_determinant():
+    system = thin_lens(0.08) @ free_space(0.12) @ thin_lens(-0.2)
+    determinant = system.a * system.d - system.b * system.c
+    assert determinant == pytest.approx(1.0, abs=1e-12)
