@@ -836,7 +836,7 @@ class AutonomousTreeDiscoveryReport:
     candidate_features_per_equation: tuple[int, ...]
     selected_features: tuple[tuple[Expression, ...], ...]
     selected_coefficients: tuple[tuple[float, ...], ...]
-    coefficient_intervals: tuple[tuple[tuple[float, float], ...], ...]
+    coefficient_intervals: tuple[tuple[tuple[float, float] | None, ...], ...]
     selection_frequencies: tuple[tuple[tuple[str, float], ...], ...]
     uncertainty_method: str
     feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
@@ -1000,8 +1000,10 @@ def run_expression_tree_virtual_discovery(
                 lower, upper = np.quantile(observed, [0.025, 0.975])
             else:
                 # A term absent in every replicate has no estimable conditional
-                # interval; retain the point estimate and expose zero frequency.
-                lower = upper = float(base_coefficient)
+                # interval. None prevents the point estimate being misreported
+                # as an uncertainty interval.
+                intervals.append(None)
+                continue
             intervals.append((float(lower), float(upper)))
         frequencies = [
             (name, count / bootstrap_repetitions)
