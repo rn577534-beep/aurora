@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import hashlib
+import json
+
 import pytest
 
 from aurora.datasets.symbolic_cross_dataset import (
@@ -10,7 +13,13 @@ from aurora.discovery.expression_tree import Expression
 
 
 def test_frozen_symbolic_equation_transfers_across_units_without_refitting(tmp_path):
-    from test_dataset_cross_dataset import _write_dataset
+    def _write_dataset(root, dataset_id, *, feature_unit, target_unit, feature_values, target_values):
+        csv_path = root / f"{dataset_id}.csv"
+        csv_path.write_text("time,position\\n" + "".join(f"{x},{y}\\n" for x, y in zip(feature_values, target_values, strict=True)), encoding="utf-8")
+        payload = {"dataset_id": dataset_id, "title": dataset_id, "license": "CC BY 4.0", "retrieved_at_utc": "2026-12-07T12:00:00+00:00", "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(), "row_count": len(feature_values), "column_names": ["time", "position"], "column_units": [feature_unit, target_unit], "column_roles": ["feature", "target"], "column_quantities": ["time", "position"], "phenomenon": "uniform_motion"}
+        manifest_path = root / f"{dataset_id}.provenance.json"
+        manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+        return manifest_path, csv_path
 
     source_manifest, source_csv = _write_dataset(
         tmp_path, "symbolic-source", feature_unit="s", target_unit="m",
@@ -50,7 +59,13 @@ def test_frozen_symbolic_equation_rejects_out_of_range_variable():
 
 
 def test_frozen_symbolic_evaluator_rejects_wrong_feature_schema(tmp_path):
-    from test_dataset_cross_dataset import _write_dataset
+    def _write_dataset(root, dataset_id, *, feature_unit, target_unit, feature_values, target_values):
+        csv_path = root / f"{dataset_id}.csv"
+        csv_path.write_text("time,position\\n" + "".join(f"{x},{y}\\n" for x, y in zip(feature_values, target_values, strict=True)), encoding="utf-8")
+        payload = {"dataset_id": dataset_id, "title": dataset_id, "license": "CC BY 4.0", "retrieved_at_utc": "2026-12-07T12:00:00+00:00", "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(), "row_count": len(feature_values), "column_names": ["time", "position"], "column_units": [feature_unit, target_unit], "column_roles": ["feature", "target"], "column_quantities": ["time", "position"], "phenomenon": "uniform_motion"}
+        manifest_path = root / f"{dataset_id}.provenance.json"
+        manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+        return manifest_path, csv_path
 
     source_manifest, source_csv = _write_dataset(
         tmp_path, "wrong-schema-source", feature_unit="s", target_unit="m",
