@@ -1461,7 +1461,7 @@ def run_failure_driven_evolution(
                 len(target.state_names),
                 rng,
                 max_depth=3,
-                max_nodes=9,
+                max_nodes=4,
             )
             if mutated != feature:
                 proposals.setdefault(mutated.canonical(), mutated)
