@@ -19,6 +19,7 @@ from aurora.constraints.dimensions import Dimension
 from aurora.discovery.equation_grammar import (
     EquationCandidate,
     FeatureTerm,
+    build_feature_library,
     evaluate_features,
     search_equation_candidates,
 )
@@ -169,6 +170,14 @@ def _feature_names(
                 name if power == 1 else f"{name}^{power}"
                 for name, power in zip(state_names, counts, strict=True) if power
             ))
+        elif term.kind in {"sin_product", "tanh_product", "exp_neg_product_square"}:
+            argument = "*".join(state_names[index] for index in term.indices)
+            function = {
+                "sin_product": "sin",
+                "tanh_product": "tanh",
+                "exp_neg_product_square": "exp_neg_square",
+            }[term.kind]
+            names.append(f"{function}({argument})")
         else:
             names.append(f"{term.kind}({state_names[term.indices[0]]})")
     return tuple(names)
@@ -212,6 +221,14 @@ def _equations(
             elif term.kind == "rational_saturating":
                 value = symbols[state_names[term.indices[0]]]
                 term_expr = value / (1 + value**2)
+            elif term.kind in {"sin_product", "tanh_product", "exp_neg_product_square"}:
+                value = sp.prod(symbols[state_names[index]] for index in term.indices)
+                if term.kind == "sin_product":
+                    term_expr = sp.sin(value)
+                elif term.kind == "tanh_product":
+                    term_expr = sp.tanh(value)
+                else:
+                    term_expr = sp.exp(-(value**2))
             else:
                 raise ValueError(f"unsupported equation term: {term.kind}")
             expression += (
@@ -408,9 +425,22 @@ def run_autonomous_discovery(
     candidate_by_id: dict[str, EquationCandidate] = {
         item.search_id: item for item in candidates
     }
-    full_terms = tuple(dict.fromkeys(
-        term for item in candidates for term in item.terms
-    ))
+    full_terms = build_feature_library(
+        len(system.state_names), max_degree, include_nonlinear_transforms=True
+    )
+    if state_dimensions is not None:
+        from aurora.discovery.equation_grammar import FeatureTerm
+
+        def dimensionless_argument(term: FeatureTerm) -> bool:
+            argument = Dimension.dimensionless()
+            for index in term.indices:
+                argument = argument * state_dimensions[system.state_names[index]]
+            return argument == Dimension.dimensionless()
+
+        full_terms = tuple(
+            term for term in full_terms
+            if term.kind in {"constant", "polynomial"} or dimensionless_argument(term)
+        )
     evolution_rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(4)[3])
     for generation in range(1, evolution_generations + 1):
         ranked = sorted(
@@ -467,6 +497,15 @@ def run_autonomous_discovery(
                 removed = child_terms.pop(int(evolution_rng.integers(len(child_terms))))
                 mutation_kind += f"+remove:{removed.label}"
             child_terms = sorted(set(child_terms), key=lambda term: (term.kind, term.indices))
+            # Bound matrix width to keep each generation predictable.
+            if len(child_terms) > 32:
+                inherited_order = sorted(
+                    set(left.terms) | set(right.terms),
+                    key=lambda term: (term.kind, term.indices),
+                )
+                preferred = [term for term in inherited_order if term in child_terms]
+                remainder = [term for term in child_terms if term not in preferred]
+                child_terms = (preferred + remainder)[:32]
             if not child_terms:
                 continue
             child_design = evaluate_features(train_states, child_terms)
@@ -484,11 +523,34 @@ def run_autonomous_discovery(
             parent_id = left.search_id
             if right.search_id != left.search_id:
                 mutation_kind += f"+cross:{right.search_id}"
+            child_dimensions: tuple[tuple[str, ...], ...] = ()
+            if state_dimensions is not None:
+                def term_dimension(term: FeatureTerm) -> Dimension:
+                    if term.kind == "constant":
+                        return Dimension.dimensionless()
+                    if term.kind == "polynomial":
+                        result = Dimension.dimensionless()
+                        for index in term.indices:
+                            result = result * state_dimensions[system.state_names[index]]
+                        return result
+                    return Dimension.dimensionless()
+
+                child_dimensions = tuple(
+                    tuple(str(value) for value in (
+                        (state_dimensions[output_name] / (time_dimension or Dimension.base("time")))
+                        / term_dimension(term)
+                    ).exponents)
+                    for output_name in system.state_names
+                    for term in child_terms
+                )
             child_candidate = EquationCandidate(
                 search_id=child_id,
                 parent_search_id=left.search_id,
                 mutation=mutation_kind,
-                degree=max(left.degree, right.degree),
+                degree=max(
+                    (len(term.indices) for term in child_terms if term.kind == "polynomial"),
+                    default=1,
+                ),
                 sparsity_threshold=min(left.sparsity_threshold, right.sparsity_threshold),
                 terms=tuple(child_terms),
                 coefficients=child_coefficients,
@@ -506,7 +568,7 @@ def run_autonomous_discovery(
                 active_term_count=len(child_terms),
                 training_derivative_rmse=child_training_rmse,
                 validation_rollout_rmse=child_validation_rmse,
-                coefficient_dimensions=(),
+                coefficient_dimensions=child_dimensions,
                 generation=generation,
             ))
             fitted.append((child_coefficients, tuple(child_terms), child_rhs))
@@ -602,9 +664,9 @@ def run_autonomous_discovery(
         ),
         limitations=(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
-            "The allowlisted grammar includes polynomial interactions and a small set of bounded nonlinear transforms; it does not search arbitrary mathematical expressions, nested trees, or unrestricted symbolic programs.",
+            "The grammar includes polynomial interactions, unary transforms, and a bounded second layer of nonlinear transforms over pairwise state products; it still does not search arbitrary expression trees or unrestricted symbolic programs.",
             "Nonlinear transforms require dimensionless state inputs when SI metadata is supplied; dimensioned states are excluded from those transforms.",
-            "Evolution uses bounded feature-set intersection/union crossover and one-feature add/remove mutation; it is a simple evolutionary search over a fixed grammar, not unrestricted symbolic evolution. SI coefficient dimensions are not yet propagated to evolved offspring.",
+            "Evolution uses bounded feature-set crossover and add/remove mutation over an expanded allowlisted grammar. It does not yet evolve arbitrary syntax trees or optimize continuous constants with evolutionary operators.",
             "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
             "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
