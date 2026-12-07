@@ -939,18 +939,22 @@ def run_expression_tree_virtual_discovery(
         candidate_features_per_equation=tuple(fit.candidate_count for fit in fits),
         feature_dimensions=(
             tuple(
-                tuple(str(exponent) for exponent in dimension.exponents)
-                for dimension in fit.feature_dimensions
-            )
-            for fit in fits
-        ) if ordered_state_dimensions is not None else None,
+                tuple(
+                    tuple(str(exponent) for exponent in dimension.exponents)
+                    for dimension in fit.feature_dimensions
+                )
+                for fit in fits
+            ) if ordered_state_dimensions is not None else None
+        ),
         coefficient_dimensions=(
             tuple(
-                tuple(str(exponent) for exponent in dimension.exponents)
-                for dimension in fit.coefficient_dimensions
-            )
-            for fit in fits
-        ) if derivative_dimensions is not None else None,
+                tuple(
+                    tuple(str(exponent) for exponent in dimension.exponents)
+                    for dimension in fit.coefficient_dimensions
+                )
+                for fit in fits
+            ) if derivative_dimensions is not None else None
+        ),
         si_constraints_applied=ordered_state_dimensions is not None,
         integration_step=dt,
         integration_steps=steps,
