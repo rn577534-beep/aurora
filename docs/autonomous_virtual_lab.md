@@ -47,8 +47,10 @@ chooses two distinct nonlinear operators from `sin`, `tanh`, and
 `exp(-x^2)`, applies them to the cross-state product `x*y`, and samples
 bounded amplitudes, cross-couplings, and positive linear damping rates. The
 result is a two-state ODE with a fresh parameterized vector field and
-independent initial conditions. Identical seeds reproduce the same equations
-and parameters; different seeds create different parameterized systems.
+independent initial conditions. The discovery report includes generated
+parameter values and operator choices for reproducibility. Identical seeds
+reproduce the same equations and parameters; different seeds create different
+parameterized systems.
 
 The generated ASTs are evaluated only by AURORA's allowlisted expression
 interpreter. No generated source code, `eval`, shell command, or arbitrary
