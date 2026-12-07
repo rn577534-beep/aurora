@@ -39,6 +39,28 @@ sparse basis size; untouched test observations are reserved for final
 assessment. This is bounded symbolic grammar evolution, not unrestricted
 program synthesis or a guarantee of a global optimum.
 
+### Seeded AST environment generation
+
+The `evolved_generated` environment is constructed for each seed from a
+bounded, allowlisted expression grammar. A seeded generator independently
+chooses two distinct nonlinear operators from `sin`, `tanh`, and
+`exp(-x^2)`, applies them to the cross-state product `x*y`, and samples
+bounded amplitudes, cross-couplings, and positive linear damping rates. The
+result is a two-state ODE with a fresh parameterized vector field and
+independent initial conditions. Identical seeds reproduce the same equations
+and parameters; different seeds create different parameterized systems.
+
+The generated ASTs are evaluated only by AURORA's allowlisted expression
+interpreter. No generated source code, `eval`, shell command, or arbitrary
+callable is executed. The damping-dominated coefficient ranges are intended
+to keep the benchmark trajectories bounded over the configured short
+horizon; the integrator still rejects divergence and non-finite values.
+
+This is a meaningful step beyond selecting only named hand-written systems,
+but it remains a constrained two-state generator over a small grammar. It
+does not yet invent arbitrary state counts, discover new operator families,
+or establish that generated equations describe physical systems.
+
 ## Trajectory-cluster bootstrap and structure stability
 
 The expression-tree report supports a trajectory-level bootstrap. Instead of
