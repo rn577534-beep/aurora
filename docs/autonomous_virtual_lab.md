@@ -22,8 +22,11 @@ provided by a caller.
    mutation, making the search lineage auditable.
 7. Applies every candidate equation as an ODE right-hand side and numerically
    integrates it with RK4 in the virtual environment.
-8. Selects using validation rollout error, preferring simpler candidates on
-   ties, then evaluates the selected candidate on untouched test trajectories.
+8. Groups candidates by their degree and active-term signature, retaining the
+   best validation representative from each structure.
+9. Builds a bounded finalist population (default 24, configurable from 2 to 128)
+   from distinct structures, selects by validation rollout error, and evaluates
+   the winner on untouched test trajectories.
 
 The default search starts with up to 12 sparse candidates per environment
 (three polynomial degree settings multiplied by four sparsity thresholds),
@@ -91,7 +94,12 @@ partial differential equations, or unrestricted symbolic programs. With SI
 metadata supplied, transforms are admitted only for dimensionless state inputs.
 Threshold variants and one-term add/remove/replace mutations provide deterministic,
 local structure refinement. Replacement is a greedy proposal and may be skipped
-when no inactive feature is available or when its BIC-like score does not improve. The BIC-like score is a search heuristic, not a
+when no inactive feature is available or when its BIC-like score does not improve.
+A diversity-controlled finalist population then collapses identical
+(degree, active-term) structures and keeps the best validation representative.
+This is a bounded shortlist over the generated candidate pool, not a
+multi-generation genetic algorithm: candidates do not yet reproduce or exchange
+substructures across generations. The BIC-like score is a search heuristic, not a
 probability that a model is true; this is not an unrestricted evolutionary or
 reinforcement-learning researcher.
 
