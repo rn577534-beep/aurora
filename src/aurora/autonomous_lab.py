@@ -2376,7 +2376,7 @@ def analyze_polynomial_invariant_space(
         null_basis = null_basis * signs[:, None]
 
     audit_gradients = gradient_tensor(audit_states)
-    audit_rates = np.einsum("nkd,kd->nk", audit_gradients, np.repeat(audit_flow[:, None, :], len(exponents), axis=1))
+    audit_rates = np.einsum("nkd,nd->nk", audit_gradients, audit_flow)
     audit_monomials = monomial_matrix(audit_states)
     drifts: list[float] = []
     max_rates: list[float] = []
