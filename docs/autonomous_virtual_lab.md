@@ -24,9 +24,12 @@ provided by a caller.
    integrates it with RK4 in the virtual environment.
 8. Groups candidates by their degree and active-term signature, retaining the
    best validation representative from each structure.
-9. Builds a bounded finalist population (default 24, configurable from 2 to 128)
-   from distinct structures, selects by validation rollout error, and evaluates
-   the winner on untouched test trajectories.
+9. Evolves a bounded population for up to three generations by intersecting or
+   uniting parent feature sets, then applying one-feature add/remove mutations.
+   Each offspring is refit on training data and evaluated on validation rollouts.
+10. Builds a bounded finalist population (default 24, configurable from 2 to 128)
+    from distinct structures, selects by validation rollout error, and evaluates
+    the winner on untouched test trajectories.
 
 The default search starts with up to 12 sparse candidates per environment
 (three polynomial degree settings multiplied by four sparsity thresholds),
@@ -97,9 +100,13 @@ local structure refinement. Replacement is a greedy proposal and may be skipped
 when no inactive feature is available or when its BIC-like score does not improve.
 A diversity-controlled finalist population then collapses identical
 (degree, active-term) structures and keeps the best validation representative.
-This is a bounded shortlist over the generated candidate pool, not a
-multi-generation genetic algorithm: candidates do not yet reproduce or exchange
-substructures across generations. The BIC-like score is a search heuristic, not a
+The evolutionary stage is a deliberately simple genetic-style search over a
+fixed feature grammar. It does not evolve arbitrary syntax trees, optimize
+continuous constants through genetic operators, or support unrestricted
+symbolic programs. Evolved offspring currently do not propagate inferred SI
+coefficient-dimension metadata; SI dimensional filtering still applies to the
+parent feature grammar, but offspring dimension reporting needs a separate
+follow-up implementation. The BIC-like score is a search heuristic, not a
 probability that a model is true; this is not an unrestricted evolutionary or
 reinforcement-learning researcher.
 
