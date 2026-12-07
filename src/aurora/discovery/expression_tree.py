@@ -401,7 +401,9 @@ def discover_expression_basis(
         max_candidates=max_candidates,
         random_state=42,
     )
-    trees.extend(evolved)
+    seed_limit = max(1, max_candidates // 2)
+    evolved_limit = max_candidates - seed_limit
+    trees = trees[:seed_limit] + list(evolved[:evolved_limit])
     trees = list({tree.canonical(): tree for tree in trees}.values())
     trees.insert(0, Expression("constant", value=1.0))
     unique: dict[str, Expression] = {}
