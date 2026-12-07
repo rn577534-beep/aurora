@@ -773,6 +773,7 @@ python scripts/run_provenance_experiment.py \
   --csv artifacts/cohort.csv \
   --experiment-id cohort-linear-baseline-v1 \
   --output artifacts/cohort-experiment-report.json \
+  --model-output artifacts/cohort-linear-model.json \\
   --seed 42 \
   --alpha-grid 0 0.001 0.01 0.1 1 10
 ~~~
