@@ -21,7 +21,7 @@
 - [x] Candidate comparison using RMSE and AICc heuristic
 - [x] Conditional percentile bootstrap intervals for fixed linear designs
 - [x] First reproducible real-data predictive baseline executed on UCI Airfoil Self-Noise (10 grouped holdouts; not scientific-law validation)
-- [x] Same-split Airfoil comparison: training-mean, standardized linear least squares, and sparse polynomial (workflow execution pending)
+- [x] Same-split Airfoil comparison executed: training-mean, standardized linear least squares, and sparse polynomial (10 grouped repeats; predictive-only)
 - [ ] Calibration across multiple independently sourced experimental datasets and domain-specific physical baselines
 - [x] UCI Airfoil Self-Noise source/license metadata, parser, SHA-256 acquisition pipeline, and grouped-holdout benchmark script (executed successfully in GitHub Actions; benchmark report archived)
 - [ ] Feature-selection/model-form uncertainty and coverage calibration
