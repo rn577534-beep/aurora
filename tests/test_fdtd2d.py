@@ -228,13 +228,14 @@ def _normal_incidence_reflection_ratio(boundary_condition):
 
     x = np.arange(nx) * dx
     initial_profile = np.exp(-0.5 * ((x - center_x) / width) ** 2)
-    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
+    y_profile = np.sin(np.pi * np.arange(ny) / (ny - 1))
+    initial_e = initial_profile[:, None] * y_profile[None, :]
     x_h = (np.arange(nx - 1) + 0.5) * dx
     impedance = np.sqrt(MU_0 / EPSILON_0)
     hy_profile = -np.exp(
         -0.5 * ((x_h + speed * dt / 2 - center_x) / width) ** 2
     ) / impedance
-    initial_hy = np.repeat(hy_profile[:, None], ny, axis=1)
+    initial_hy = hy_profile[:, None] * y_profile[None, :]
 
     config = FDTD2DTMzConfig(
         nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
