@@ -1160,6 +1160,201 @@ def run_expression_tree_virtual_discovery(
 
 
 @dataclass(frozen=True)
+class FailureCounterexample:
+    """A reproducible initial condition where a discovered model performs poorly."""
+
+    initial_state: tuple[float, ...]
+    trajectory_rmse: float
+    worst_time_index: int
+    worst_time: float
+    max_state_error: float
+    worst_state_name: str
+
+
+@dataclass(frozen=True)
+class ModelFailureAnalysisReport:
+    """Error localization and deterministic counterexamples for one model."""
+
+    source_environment: str
+    target_environment: str
+    source_seed: int
+    target_seed: int
+    probe_trajectories: int
+    successful_rollouts: int
+    failed_rollouts: int
+    aggregate_rollout_rmse: float
+    worst_trajectory_rmse: float
+    failure_classification: str
+    per_state_rmse: tuple[tuple[str, float], ...]
+    counterexamples: tuple[FailureCounterexample, ...]
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def analyze_model_failures(
+    source_report: AutonomousTreeDiscoveryReport,
+    target_environment: str = "evolved_generated",
+    *,
+    target_seed: int,
+    probe_trajectories: int = 24,
+    counterexamples: int = 5,
+) -> ModelFailureAnalysisReport:
+    """Stress-test a discovered equation on seeded trajectories and find failures.
+
+    The source equations and coefficients are frozen. A seeded pool of target
+    initial conditions is generated, every rollout is compared step-by-step
+    with the virtual system, and the worst cases are returned as reproducible
+    counterexamples. No target refitting or hidden-oracle data enters training.
+    """
+    if not isinstance(target_seed, int) or isinstance(target_seed, bool):
+        raise ValueError("target_seed must be an integer")
+    if (
+        not isinstance(probe_trajectories, int) or isinstance(probe_trajectories, bool)
+        or not 2 <= probe_trajectories <= 128
+    ):
+        raise ValueError("probe_trajectories must be from 2 through 128")
+    if (
+        not isinstance(counterexamples, int) or isinstance(counterexamples, bool)
+        or not 1 <= counterexamples <= min(16, probe_trajectories)
+    ):
+        raise ValueError("counterexamples must be from 1 through min(16, probe_trajectories)")
+    target = _system(target_environment, seed=target_seed)
+    if target.state_names != source_report.state_names:
+        raise ValueError("source and target environments must have identical state schemas")
+    if (
+        len(source_report.selected_features) != len(target.state_names)
+        or len(source_report.selected_coefficients) != len(target.state_names)
+    ):
+        raise ValueError("source report does not contain a complete symbolic vector field")
+
+    def model_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
+        row = state.reshape(1, -1)
+        values = []
+        for features, coefficients in zip(
+            source_report.selected_features,
+            source_report.selected_coefficients,
+            strict=True,
+        ):
+            if len(features) != len(coefficients):
+                raise ValueError("source equation feature/coefficient lengths differ")
+            values.append(sum(
+                coefficient * float(evaluate_expression(feature, row)[0])
+                for feature, coefficient in zip(features, coefficients, strict=True)
+            ))
+        return np.asarray(values, dtype=float)
+
+    def trace(
+        rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+        initial: NDArray[np.float64],
+    ) -> tuple[NDArray[np.float64], int | None]:
+        states = np.empty((source_report.integration_steps + 1, initial.size), dtype=float)
+        states[0] = initial
+        for step_index in range(source_report.integration_steps):
+            current = states[step_index]
+            try:
+                k1 = rhs(current)
+                k2 = rhs(current + 0.5 * source_report.integration_step * k1)
+                k3 = rhs(current + 0.5 * source_report.integration_step * k2)
+                k4 = rhs(current + source_report.integration_step * k3)
+                next_state = current + (source_report.integration_step / 6.0) * (
+                    k1 + 2 * k2 + 2 * k3 + k4
+                )
+                if (
+                    next_state.shape != initial.shape
+                    or not np.isfinite(next_state).all()
+                    or np.max(np.abs(next_state)) > 1e8
+                ):
+                    return states[: step_index + 1], step_index + 1
+                states[step_index + 1] = next_state
+            except (FloatingPointError, ValueError, OverflowError):
+                return states[: step_index + 1], step_index + 1
+        return states, None
+
+    rng = np.random.default_rng(np.random.SeedSequence([target_seed, 88421]))
+    records: list[tuple[float, FailureCounterexample, NDArray[np.float64]]] = []
+    failed_rollouts = 0
+    for _ in range(probe_trajectories):
+        initial = target.initial_condition(rng)
+        reference, reference_failure = trace(target.rhs, initial)
+        predicted, prediction_failure = trace(model_rhs, initial)
+        if reference_failure is not None:
+            raise RuntimeError("reference virtual environment diverged during failure analysis")
+        if prediction_failure is not None:
+            failed_rollouts += 1
+            error = float("inf")
+            worst_index = prediction_failure
+            max_error = float("inf")
+            worst_state = target.state_names[0]
+        else:
+            difference = predicted - reference
+            squared = np.square(difference)
+            error = float(np.sqrt(np.mean(squared)))
+            per_step = np.sqrt(np.mean(squared, axis=1))
+            worst_index = int(np.argmax(per_step))
+            max_error = float(np.max(np.abs(difference[worst_index])))
+            worst_state = target.state_names[int(np.argmax(np.abs(difference[worst_index])))]
+        record = FailureCounterexample(
+            initial_state=tuple(float(value) for value in initial),
+            trajectory_rmse=error,
+            worst_time_index=worst_index,
+            worst_time=worst_index * source_report.integration_step,
+            max_state_error=max_error,
+            worst_state_name=worst_state,
+        )
+        records.append((error, record, initial.copy()))
+
+    ordered = sorted(records, key=lambda item: item[0], reverse=True)
+    selected = tuple(item[1] for item in ordered[:counterexamples])
+    successful = probe_trajectories - failed_rollouts
+    if failed_rollouts:
+        classification = "numerical_or_expression_divergence"
+        aggregate = float("inf")
+        per_state = tuple((name, float("inf")) for name in target.state_names)
+    else:
+        all_differences = []
+        for _, _, initial in records:
+            reference, _ = trace(target.rhs, initial)
+            predicted, _ = trace(model_rhs, initial)
+            all_differences.append(predicted - reference)
+        matrix = np.concatenate(all_differences, axis=0)
+        aggregate = float(np.sqrt(np.mean(np.square(matrix))))
+        per_state = tuple(
+            (name, float(np.sqrt(np.mean(np.square(matrix[:, index])))))
+            for index, name in enumerate(target.state_names)
+        )
+        worst = ordered[0][0]
+        if worst <= 1e-6:
+            classification = "no_material_failure_detected_in_probe"
+        elif worst > max(aggregate * 2.0, 1e-3):
+            classification = "localized_high_error_region"
+        else:
+            classification = "distributed_prediction_drift"
+
+    return ModelFailureAnalysisReport(
+        source_environment=source_report.environment,
+        target_environment=target.name,
+        source_seed=source_report.seed,
+        target_seed=target_seed,
+        probe_trajectories=probe_trajectories,
+        successful_rollouts=successful,
+        failed_rollouts=failed_rollouts,
+        aggregate_rollout_rmse=aggregate,
+        worst_trajectory_rmse=float(ordered[0][0]),
+        failure_classification=classification,
+        per_state_rmse=per_state,
+        counterexamples=selected,
+        limitations=(
+            "Counterexamples are sampled from the target virtual generator's initial-condition distribution.",
+            "Failure labels are diagnostic heuristics, not causal explanations of model error.",
+            "The target simulator is synthetic; these results do not establish real-world failure modes.",
+            "The source model is evaluated without refitting; counterexamples are not used to alter it in this analysis stage.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class GeneratedExpressionEnsembleReport:
     """Replicated expression-tree recovery across independently generated ODEs."""
 
