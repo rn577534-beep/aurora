@@ -102,6 +102,26 @@ initial-condition distribution, not discovered from real experiments. Error
 labels are heuristics rather than causal explanations, and a clean probe does
 not prove general validity.
 
+### Adversarial environment search
+
+`search_adversarial_environments` adds a bounded search loop on top of the
+scenario generator. The first round explores the configured initial-state and
+dynamics-scale ranges. Later rounds concentrate deterministic perturbations
+around the strongest observed counterexample, while remaining inside the
+caller-supplied bounds. The objective is explicitly the largest per-trajectory
+rollout RMSE, not a probability that a model is false.
+
+After selecting the hardest scenario, the search reconstructs a new generated
+equation family member with an independent generator seed and repeats the
+stress test at the selected scales. This confirmation audit is reported
+separately and does not change the search winner. Search is bounded to 2–8
+candidates per round, 1–5 rounds, and 2–64 probe trajectories.
+
+This is adversarial testing within one synthetic two-state family, not
+unrestricted environment invention or a physical experiment. The finite
+search may overfit its simulator family; the independent audit is useful
+confirmation but cannot establish real-world robustness.
+
 ### Autonomous virtual environment design
 
 `evaluate_model_across_designed_environments` creates a reproducible suite
