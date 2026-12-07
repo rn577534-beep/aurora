@@ -56,7 +56,6 @@ class ProvenanceLinearExperimentReport:
         return asdict(self)
 
 
-
 @dataclass(frozen=True)
 class FrozenLinearModel:
     """Portable, hash-verified parameters for replaying a selected linear model."""
