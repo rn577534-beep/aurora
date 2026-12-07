@@ -641,3 +641,35 @@ independent_holdout_verified to false. A score under that condition is only a
 cross-file transfer diagnostic, not evidence from a verified independent
 holdout. The system never upgrades a clean metadata scan into a proof of
 independent sampling.
+
+
+
+## Dataset provenance lineage graph
+
+A verified local dataset directory can be converted into a machine-readable
+lineage graph with:
+
+```bash
+python scripts/build_dataset_lineage_graph.py \
+  --root artifacts/real-data \
+  --output artifacts/real-data-lineage.json
+```
+
+The graph includes only manifest-declared relationships. It creates dataset
+nodes and connects them to declared upstream source IDs, shared collection,
+study, laboratory and batch identifiers, upstream archive/workbook/extracted
+artifact hashes, and declared source-archive URLs. If an upstream source ID
+matches another verified dataset ID in the scanned directory, the graph
+resolves it to a directed parent-dataset to derived-dataset edge.
+
+Every manifest/CSV pair is integrity-verified before it enters the graph.
+Invalid pairs are excluded and listed in failed_manifests; the scan continues
+so one broken entry does not hide the remaining verified datasets. Output is
+deterministically sorted for stable diffs and reproducible review.
+
+**Interpretation limit:** edges mean that the manifest declares a relationship.
+They do not authenticate the publisher, prove that the metadata is truthful,
+or establish that samples are independent. Missing lineage declarations
+remain invisible. Use this graph alongside the row/group overlap auditor and
+human review of original source documentation. The graph does not currently
+infer hidden parentage from similar values or claim scientific causality.
