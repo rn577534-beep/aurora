@@ -598,3 +598,84 @@ def test_failure_driven_evolution_rejects_invalid_search_budget():
         run_failure_driven_evolution(
             parent, target_seed=1811, max_candidates=257
         )
+
+
+def test_designed_environment_suite_is_reproducible_and_reports_worst_case():
+    from aurora.autonomous_lab import (
+        evaluate_model_across_designed_environments,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1900,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    first = evaluate_model_across_designed_environments(
+        source,
+        design_seed=1901,
+        environment_count=3,
+        probe_trajectories=3,
+    )
+    repeated = evaluate_model_across_designed_environments(
+        source,
+        design_seed=1901,
+        environment_count=3,
+        probe_trajectories=3,
+    )
+    assert len(first.trials) == 3
+    assert first.trials == repeated.trials
+    assert first.mean_environment_rmse >= 0
+    assert first.worst_environment_rmse >= first.mean_environment_rmse
+    assert first.worst_environment_name in {
+        trial.environment_name for trial in first.trials
+    }
+    assert all(0.6 <= trial.initial_state_scale <= 1.4 for trial in first.trials)
+    assert all(0.75 <= trial.dynamics_scale <= 1.25 for trial in first.trials)
+    assert any("finite stress test" in item for item in first.limitations)
+
+
+def test_designed_environment_suite_rejects_unsupported_schema_and_bounds():
+    from aurora.autonomous_lab import (
+        evaluate_model_across_designed_environments,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "exponential_decay",
+        seed=1910,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="two-state"):
+        evaluate_model_across_designed_environments(source, design_seed=1911)
+    coupled = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1912,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="environment_count"):
+        evaluate_model_across_designed_environments(
+            coupled, design_seed=1913, environment_count=17
+        )
+    with pytest.raises(ValueError, match="dynamics_scale_range"):
+        evaluate_model_across_designed_environments(
+            coupled, design_seed=1913, dynamics_scale_range=(0.0, 1.0)
+        )
