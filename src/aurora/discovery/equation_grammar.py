@@ -170,7 +170,6 @@ def search_equation_candidates(
 
     candidates: list[EquationCandidate] = []
     previous_by_degree: dict[int, str] = {}
-    structural_search_index = 0
     for degree in range(1, max_degree + 1):
         library = build_feature_library(
             len(state_names), degree,
@@ -294,7 +293,6 @@ def search_equation_candidates(
                     break
                 current_score, mutation, structural_active, structural_coefficients, structural_rmse = best
                 structural_terms = tuple(allowed_terms[index] for index in structural_active)
-                structural_search_index += 1
                 structural_id = f"d{degree}-m{round_index}-s{structural_round}"
                 structural_dimensions: tuple[tuple[str, ...], ...] = ()
                 if state_dimensions is not None:
