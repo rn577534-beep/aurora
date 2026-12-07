@@ -1241,6 +1241,148 @@ def run_generated_expression_ensemble(
 
 
 @dataclass(frozen=True)
+class ExpressionHypothesisTrial:
+    """One competing model configuration evaluated on shared data splits."""
+
+    hypothesis_id: str
+    max_terms_per_equation: int
+    max_candidates: int
+    equations: tuple[str, ...]
+    selected_terms: tuple[tuple[str, ...], ...]
+    validation_rollout_rmse: float
+    held_out_test_rollout_rmse: float
+    validation_rank: int
+    selected_by_validation: bool
+
+
+@dataclass(frozen=True)
+class ExpressionHypothesisCompetitionReport:
+    """Validation-selected competition with an untouched final test audit."""
+
+    environment: str
+    seed: int
+    trials: tuple[ExpressionHypothesisTrial, ...]
+    selected_hypothesis_id: str
+    selected_validation_rollout_rmse: float
+    selected_held_out_test_rollout_rmse: float
+    test_split_policy: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_expression_hypothesis_competition(
+    environment: str = "evolved_generated",
+    *,
+    seed: int = 42,
+    configurations: tuple[tuple[int, int], ...] = (
+        (1, 24), (2, 48), (3, 96), (4, 128)
+    ),
+    dt: float = 0.025,
+    duration: float = 1.0,
+    training_trajectories: int = 10,
+    validation_trajectories: int = 4,
+    test_trajectories: int = 4,
+    bootstrap_repetitions: int = 50,
+) -> ExpressionHypothesisCompetitionReport:
+    """Make bounded equation-search configurations compete on common splits.
+
+    Every contender uses the same environment seed and therefore the same
+    independently generated train, validation, and test trajectories. The
+    winner is chosen exclusively by validation rollout RMSE. Test scores are
+    reported as a final audit and are never used for ranking or selection.
+    """
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if not isinstance(configurations, tuple) or not 2 <= len(configurations) <= 8:
+        raise ValueError("configurations must contain 2 through 8 entries")
+    normalized: list[tuple[int, int]] = []
+    for config in configurations:
+        if (
+            not isinstance(config, tuple) or len(config) != 2
+            or any(not isinstance(value, int) or isinstance(value, bool) for value in config)
+        ):
+            raise ValueError("each configuration must be an integer (max_terms, max_candidates) pair")
+        terms, candidates = config
+        if not 1 <= terms <= 8 or not 1 <= candidates <= 256:
+            raise ValueError("configuration limits exceed supported bounds")
+        normalized.append((terms, candidates))
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("competition configurations must be unique")
+
+    reports = tuple(
+        run_expression_tree_virtual_discovery(
+            environment,
+            seed=seed,
+            dt=dt,
+            duration=duration,
+            training_trajectories=training_trajectories,
+            validation_trajectories=validation_trajectories,
+            test_trajectories=test_trajectories,
+            max_terms_per_equation=terms,
+            max_candidates=candidates,
+            bootstrap_repetitions=bootstrap_repetitions,
+        )
+        for terms, candidates in normalized
+    )
+    if len({report.environment for report in reports}) != 1:
+        raise RuntimeError("competition contenders did not share one environment")
+    validation_scores = np.asarray(
+        [report.validation_rollout_rmse for report in reports], dtype=float
+    )
+    test_scores = np.asarray(
+        [report.final_test_rollout_rmse for report in reports], dtype=float
+    )
+    if not np.isfinite(validation_scores).all() or not np.isfinite(test_scores).all():
+        raise FloatingPointError("hypothesis competition produced non-finite rollout scores")
+    order = sorted(
+        range(len(reports)),
+        key=lambda index: (
+            validation_scores[index],
+            sum(len(terms) for terms in reports[index].selected_terms),
+            normalized[index][1],
+        ),
+    )
+    ranks = {index: rank + 1 for rank, index in enumerate(order)}
+    winner_index = order[0]
+    trials = tuple(
+        ExpressionHypothesisTrial(
+            hypothesis_id=f"H{index + 1:02d}",
+            max_terms_per_equation=normalized[index][0],
+            max_candidates=normalized[index][1],
+            equations=report.equations,
+            selected_terms=report.selected_terms,
+            validation_rollout_rmse=float(validation_scores[index]),
+            held_out_test_rollout_rmse=float(test_scores[index]),
+            validation_rank=ranks[index],
+            selected_by_validation=index == winner_index,
+        )
+        for index, report in enumerate(reports)
+    )
+    winner = trials[winner_index]
+    return ExpressionHypothesisCompetitionReport(
+        environment=reports[0].environment,
+        seed=seed,
+        trials=trials,
+        selected_hypothesis_id=winner.hypothesis_id,
+        selected_validation_rollout_rmse=winner.validation_rollout_rmse,
+        selected_held_out_test_rollout_rmse=winner.held_out_test_rollout_rmse,
+        test_split_policy=(
+            "All contenders are scored on the same held-out test trajectories; "
+            "test scores are descriptive only and are excluded from ranking. "
+            "The winner is selected solely by validation rollout RMSE."
+        ),
+        limitations=(
+            "Contenders vary bounded search budgets, not unrestricted scientific theories.",
+            "The shared virtual simulator is a synthetic evaluation oracle, not nature.",
+            "The held-out test score is a simulator audit, not independent experimental validation.",
+            "The current competition does not automatically invent new physical observables or experimental protocols.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ExpressionTreeTransferReport:
     source_environment: str
     target_environment: str
