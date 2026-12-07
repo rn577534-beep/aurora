@@ -7,6 +7,7 @@ import pytest
 
 from aurora.datasets.symbolic_cross_dataset import (
     FrozenSymbolicEquation,
+    freeze_discovered_equation,
     run_frozen_symbolic_cross_dataset_evaluation,
 )
 from aurora.discovery.expression_tree import Expression
@@ -96,3 +97,26 @@ def test_frozen_symbolic_evaluator_rejects_wrong_feature_schema(tmp_path):
         run_frozen_symbolic_cross_dataset_evaluation(
             equation, source_manifest, source_csv, target_manifest, target_csv
         )
+
+
+
+def test_freeze_adapter_maps_discovery_report_to_manifest_quantities():
+    from types import SimpleNamespace
+
+    feature = Expression("variable", index=1)
+    discovery_report = SimpleNamespace(
+        state_names=("x", "velocity"),
+        selected_features=((feature,),),
+        selected_coefficients=((3.5,),),
+    )
+    equation = freeze_discovered_equation(
+        discovery_report,
+        output_index=0,
+        state_quantities=("position", "velocity"),
+        target_quantity="acceleration",
+        model_id="run-17-equation-1",
+    )
+    assert equation.features == (feature,)
+    assert equation.coefficients == (3.5,)
+    assert equation.state_quantities == ("position", "velocity")
+    assert equation.target_quantity == "acceleration"
