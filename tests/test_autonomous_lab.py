@@ -71,3 +71,13 @@ def test_virtual_lab_reports_si_dimension_validation():
     )
     assert report.si_dimension_check.startswith("enabled")
     assert all(trial.coefficient_dimensions for trial in report.candidate_trials)
+
+
+def test_seeded_environment_generator_is_reproducible_and_searchable():
+    first = run_autonomous_discovery("generated", seed=101)
+    repeated = run_autonomous_discovery("generated", seed=101)
+    other = run_autonomous_discovery("generated", seed=102)
+    assert first.environment == "generated_seed_101"
+    assert first.selected_equations == repeated.selected_equations
+    assert first.selected_equations != other.selected_equations
+    assert np.isfinite(first.final_test_rollout_rmse)
