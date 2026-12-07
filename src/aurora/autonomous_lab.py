@@ -24,7 +24,6 @@ from aurora.discovery.equation_grammar import (
     search_equation_candidates,
 )
 from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
-from aurora.evaluation import bootstrap_linear_coefficient_intervals
 from aurora.discovery.expression_tree import (
     Expression,
     ExpressionBasisFit,
@@ -838,6 +837,7 @@ class AutonomousTreeDiscoveryReport:
     selected_features: tuple[tuple[Expression, ...], ...]
     selected_coefficients: tuple[tuple[float, ...], ...]
     coefficient_intervals: tuple[tuple[tuple[float, float], ...], ...]
+    selection_frequencies: tuple[tuple[tuple[str, float], ...], ...]
     uncertainty_method: str
     feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     coefficient_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
@@ -859,7 +859,7 @@ def run_expression_tree_virtual_discovery(
     test_trajectories: int = 6,
     max_terms_per_equation: int = 3,
     max_candidates: int = 96,
-    bootstrap_repetitions: int = 200,
+    bootstrap_repetitions: int = 50,
     state_dimensions: dict[str, Dimension] | None = None,
 ) -> AutonomousTreeDiscoveryReport:
     """Discover multi-term expression-tree ODEs and test them in simulation.
@@ -882,8 +882,8 @@ def run_expression_tree_virtual_discovery(
         raise ValueError("max_terms_per_equation must be from 1 through 8")
     if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or not 1 <= max_candidates <= 256:
         raise ValueError("max_candidates must be from 1 through 256")
-    if not isinstance(bootstrap_repetitions, int) or isinstance(bootstrap_repetitions, bool) or not 50 <= bootstrap_repetitions <= 1000:
-        raise ValueError("bootstrap_repetitions must be from 50 through 1000")
+    if not isinstance(bootstrap_repetitions, int) or isinstance(bootstrap_repetitions, bool) or not 50 <= bootstrap_repetitions <= 200:
+        raise ValueError("bootstrap_repetitions must be from 50 through 200")
     steps_float = duration / dt
     steps = int(round(steps_float))
     if steps < 2 or not np.isclose(steps * dt, duration, rtol=1e-9, atol=1e-12):
@@ -941,16 +941,74 @@ def run_expression_tree_virtual_discovery(
         ))
 
     coefficient_intervals = []
+    selection_frequencies = []
+    trajectory_length = steps + 1
+    expected_training_rows = training_trajectories * trajectory_length
+    if train_states.shape[0] != expected_training_rows:
+        raise RuntimeError("training trajectory boundaries do not match generated state rows")
+    trajectory_row_indices = tuple(
+        np.arange(index * trajectory_length, (index + 1) * trajectory_length)
+        for index in range(training_trajectories)
+    )
     for output_index, fit in enumerate(fits):
-        design = np.column_stack([
-            evaluate_expression(feature, train_states) for feature in fit.features
-        ])
-        coefficient_intervals.append(bootstrap_linear_coefficient_intervals(
-            design,
-            train_derivatives[:, output_index],
-            repetitions=bootstrap_repetitions,
-            random_state=seed + 1009 * (output_index + 1),
-        ))
+        selected_names = tuple(feature.canonical() for feature in fit.features)
+        bootstrap_coefficients: dict[str, list[float]] = {
+            name: [] for name in selected_names
+        }
+        selection_counts = {name: 0 for name in selected_names}
+        rng = np.random.default_rng(
+            np.random.SeedSequence([seed, 6007, output_index])
+        )
+        for _ in range(bootstrap_repetitions):
+            sampled_trajectories = rng.integers(
+                0, training_trajectories, size=training_trajectories
+            )
+            row_indices = np.concatenate([
+                trajectory_row_indices[int(index)] for index in sampled_trajectories
+            ])
+            bootstrap_fit = discover_expression_basis(
+                train_states[row_indices],
+                train_derivatives[row_indices, output_index],
+                validation_states,
+                validation_derivatives[:, output_index],
+                max_terms=max_terms_per_equation,
+                max_depth=3,
+                max_nodes=4,
+                max_candidates=max_candidates,
+                state_dimensions=ordered_state_dimensions,
+                target_dimension=(
+                    derivative_dimensions[output_index]
+                    if derivative_dimensions is not None else None
+                ),
+            )
+            replicate = {
+                feature.canonical(): coefficient
+                for feature, coefficient in zip(
+                    bootstrap_fit.features, bootstrap_fit.coefficients, strict=True
+                )
+            }
+            for name in selected_names:
+                if name in replicate:
+                    selection_counts[name] += 1
+                    bootstrap_coefficients[name].append(float(replicate[name]))
+        intervals = []
+        frequencies = []
+        for name, base_coefficient in zip(
+            selected_names, fit.coefficients, strict=True
+        ):
+            observed = bootstrap_coefficients[name]
+            if observed:
+                lower, upper = np.quantile(observed, [0.025, 0.975])
+            else:
+                # A term absent in every replicate has no estimable conditional
+                # interval; retain the point estimate and expose zero frequency.
+                lower = upper = float(base_coefficient)
+            intervals.append((float(lower), float(upper)))
+            frequencies.append((
+                name, selection_counts[name] / bootstrap_repetitions
+            ))
+        coefficient_intervals.append(tuple(intervals))
+        selection_frequencies.append(tuple(frequencies))
 
     def discovered_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
         row = state.reshape(1, -1)
@@ -991,9 +1049,12 @@ def run_expression_tree_virtual_discovery(
         selected_features=tuple(tuple(fit.features) for fit in fits),
         selected_coefficients=tuple(tuple(float(value) for value in fit.coefficients) for fit in fits),
         coefficient_intervals=tuple(coefficient_intervals),
+        selection_frequencies=tuple(selection_frequencies),
         uncertainty_method=(
-            f"{bootstrap_repetitions}-replicate row bootstrap conditional on selected features; "
-            "does not include feature-selection uncertainty or systematic error"
+            f"{bootstrap_repetitions}-replicate trajectory-cluster bootstrap with feature reselection; "
+            "coefficient intervals are conditional on each reported term being selected; "
+            "selection frequencies quantify structure instability; shared validation data, "
+            "systematic error, and model misspecification remain unaccounted for"
         ),
         feature_dimensions=(
             tuple(
