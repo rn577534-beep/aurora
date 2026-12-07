@@ -753,3 +753,70 @@ def test_adversarial_environment_search_enforces_budgets_and_bounds():
         search_adversarial_environments(
             source, search_seed=2031, dynamics_scale_bounds=(0.0, 1.0)
         )
+
+
+def test_iterative_hypothesis_refinement_is_deterministic_and_audits_final_model():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        run_iterative_hypothesis_refinement,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=2110,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    kwargs = dict(
+        refinement_seed=2111,
+        rounds=1,
+        probe_trajectories=3,
+        counterexamples=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        bootstrap_repetitions=50,
+    )
+    first = run_iterative_hypothesis_refinement(source, **kwargs)
+    repeated = run_iterative_hypothesis_refinement(source, **kwargs)
+    assert first == repeated
+    assert len(first.rounds) == 1
+    assert first.rounds[0].child_seed != first.rounds[0].parent_seed
+    assert first.final_audit_seed not in {
+        source.seed, first.rounds[0].child_seed,
+        2111 + 503,
+    }
+    assert first.selected_model.seed in {source.seed, first.rounds[0].child_seed}
+    assert first.initial_final_audit_rmse >= 0
+    assert first.selected_final_audit_rmse >= 0
+    assert isinstance(first.final_audit_improved, bool)
+
+
+def test_iterative_hypothesis_refinement_enforces_round_and_schema_limits():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        run_iterative_hypothesis_refinement,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "exponential_decay",
+        seed=2120,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="rounds"):
+        run_iterative_hypothesis_refinement(source, refinement_seed=2121, rounds=4)
+    with pytest.raises(ValueError, match="two-state"):
+        run_iterative_hypothesis_refinement(source, refinement_seed=2121)
