@@ -64,18 +64,24 @@ def _fit_ridge(
     scales[scales <= np.finfo(float).eps] = 1.0
     standardized = (features - means) / scales
     design = np.column_stack((np.ones(standardized.shape[0]), standardized))
-    penalty = np.eye(design.shape[1], dtype=float) * alpha
-    penalty[0, 0] = 0.0
-    lhs = design.T @ design + penalty
-    rhs = design.T @ targets
-    try:
-        fitted = np.linalg.solve(lhs, rhs)
-    except np.linalg.LinAlgError:
-        fitted, _, _, _ = np.linalg.lstsq(
-            np.vstack((design, np.sqrt(alpha) * np.diag([0.0] + [1.0] * features.shape[1]))),
-            np.concatenate((targets, np.zeros(features.shape[1]))),
-            rcond=None,
-        )
+    if alpha == 0.0:
+        fitted, _, _, _ = np.linalg.lstsq(design, targets, rcond=None)
+    else:
+        penalty = np.eye(design.shape[1], dtype=float) * alpha
+        penalty[0, 0] = 0.0
+        lhs = design.T @ design + penalty
+        rhs = design.T @ targets
+        try:
+            fitted = np.linalg.solve(lhs, rhs)
+        except np.linalg.LinAlgError:
+            regularizer = np.sqrt(alpha) * np.diag(
+                [0.0] + [1.0] * features.shape[1]
+            )
+            fitted, _, _, _ = np.linalg.lstsq(
+                np.vstack((design, regularizer)),
+                np.concatenate((targets, np.zeros(features.shape[1] + 1))),
+                rcond=None,
+            )
     coefficients = fitted[1:] / scales
     intercept = float(fitted[0] - means @ coefficients)
     return coefficients, intercept
