@@ -330,3 +330,105 @@ def discover_expression_tree(
             "evaluate the selected tree once on untouched test observations"
         ),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ExpressionBasisFit:
+    features: tuple[Expression, ...]
+    coefficients: tuple[float, ...]
+    training_rmse: float
+    validation_rmse: float
+    candidate_count: int
+
+
+def discover_expression_basis(
+    train_states: NDArray[np.float64],
+    train_target: NDArray[np.float64],
+    validation_states: NDArray[np.float64],
+    validation_target: NDArray[np.float64],
+    *,
+    max_terms: int = 3,
+    max_depth: int = 3,
+    max_nodes: int = 4,
+    max_candidates: int = 96,
+) -> ExpressionBasisFit:
+    """Discover a sparse sum of expression trees using train/validation only.
+
+    Greedy residual-correlation proposes basis terms. Coefficients are jointly
+    refit by least squares on training data after each addition. Validation
+    RMSE chooses the retained model size; no test observations are accepted.
+    """
+    if not 1 <= max_terms <= 8 or not 1 <= max_candidates <= 256:
+        raise ValueError("basis search limits are outside supported bounds")
+    if (
+        train_states.ndim != 2 or validation_states.ndim != 2
+        or train_states.shape[1] != validation_states.shape[1]
+        or train_target.shape != (train_states.shape[0],)
+        or validation_target.shape != (validation_states.shape[0],)
+        or not all(np.isfinite(array).all() for array in (
+            train_states, validation_states, train_target, validation_target
+        ))
+    ):
+        raise ValueError("training and validation arrays must be finite and schema-aligned")
+
+    trees = list(generate_expression_trees(
+        train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
+    ))
+    trees.insert(0, Expression("constant", value=1.0))
+    unique: dict[str, Expression] = {}
+    for tree in trees:
+        unique.setdefault(tree.canonical(), tree)
+    trees = list(unique.values())[:max_candidates]
+
+    train_matrix = np.column_stack([
+        evaluate_expression(tree, train_states) for tree in trees
+    ])
+    validation_matrix = np.column_stack([
+        evaluate_expression(tree, validation_states) for tree in trees
+    ])
+    selected: list[int] = []
+    available = set(range(len(trees)))
+    best: tuple[float, float, tuple[int, ...], NDArray[np.float64]] | None = None
+
+    for _ in range(min(max_terms, len(trees))):
+        residual = train_target.copy()
+        if selected:
+            current = train_matrix[:, selected]
+            current_coefficients = np.linalg.lstsq(current, train_target, rcond=None)[0]
+            residual -= current @ current_coefficients
+
+        ranked: list[tuple[float, int]] = []
+        for index in available:
+            column = train_matrix[:, index]
+            centered = column - np.mean(column)
+            denominator = float(np.linalg.norm(centered) * np.linalg.norm(residual))
+            correlation = (
+                abs(float(centered @ (residual - np.mean(residual)))) / denominator
+                if denominator > 1e-14 else 0.0
+            )
+            ranked.append((correlation, index))
+        if not ranked:
+            break
+        _, next_index = max(ranked, key=lambda item: (item[0], -item[1]))
+        selected.append(next_index)
+        available.remove(next_index)
+
+        design = train_matrix[:, selected]
+        coefficients = np.linalg.lstsq(design, train_target, rcond=None)[0]
+        train_error = train_target - design @ coefficients
+        validation_error = validation_target - validation_matrix[:, selected] @ coefficients
+        train_rmse = float(np.sqrt(np.mean(np.square(train_error))))
+        validation_rmse = float(np.sqrt(np.mean(np.square(validation_error))))
+        snapshot = (validation_rmse, train_rmse, tuple(selected), coefficients.copy())
+        if best is None or (snapshot[0], len(snapshot[2])) < (best[0], len(best[2])):
+            best = snapshot
+
+    if best is None:
+        raise ValueError("expression grammar produced no candidate features")
+    return ExpressionBasisFit(
+        features=tuple(trees[index] for index in best[2]),
+        coefficients=tuple(float(value) for value in best[3]),
+        training_rmse=best[1],
+        validation_rmse=best[0],
+        candidate_count=len(trees),
+    )
