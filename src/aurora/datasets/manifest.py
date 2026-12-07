@@ -116,11 +116,6 @@ def _read_manifest(path: Path) -> dict[str, object]:
             or len(set(upstream_ids)) != len(upstream_ids)
         ):
             raise ValueError("manifest upstream_source_ids must be a unique list of non-empty strings")
-        if key in payload and (
-            not isinstance(payload[key], str) or not payload[key].strip()
-        ):
-            raise ValueError(f"manifest field {key!r} must be a non-empty string")
-
     for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
         if key in payload and not _is_sha256(payload[key]):
             raise ValueError(f"manifest {key} must be a 64-character hexadecimal digest")
