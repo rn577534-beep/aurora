@@ -531,3 +531,70 @@ def test_failure_analysis_rejects_incompatible_state_schema_and_bad_budgets():
         analyze_model_failures(source, target_seed=1711, counterexamples=17)
     with pytest.raises(ValueError, match="state schemas"):
         analyze_model_failures(source, "exponential_decay", target_seed=1711)
+
+
+def test_failure_driven_evolution_records_targeted_child_and_independent_audit():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        run_failure_driven_evolution,
+    )
+
+    parent = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1800,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    report = run_failure_driven_evolution(
+        parent,
+        "evolved_generated",
+        target_seed=1801,
+        probe_trajectories=4,
+        counterexamples=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        bootstrap_repetitions=50,
+    )
+    assert report.parent_model_id == "evolved_generated_seed_1800:seed-1800"
+    assert report.child_discovery.seed == 1801
+    assert report.targeted_state in parent.state_names
+    assert report.proposed_features
+    assert report.failure_analysis.target_seed == 1801
+    assert report.failure_analysis.probe_trajectories == 4
+    assert report.selection_policy.find("fresh validation") >= 0
+    assert report.selection_policy.find("does not select") >= 0
+    assert report.baseline_audit_rmse >= 0
+    assert report.evolved_audit_rmse >= 0
+    assert isinstance(report.audit_improved, bool)
+    assert any("not a natural law" in item for item in report.limitations)
+
+
+def test_failure_driven_evolution_rejects_invalid_search_budget():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        run_failure_driven_evolution,
+    )
+
+    parent = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1810,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="max_candidates"):
+        run_failure_driven_evolution(
+            parent, target_seed=1811, max_candidates=257
+        )
