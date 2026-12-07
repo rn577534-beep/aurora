@@ -376,3 +376,31 @@ authenticate UCI, independently validate a license, or prove measurement
 quality, experimental independence, or scientific validity. The archive and
 extracted-workbook hashes remain provenance fields: this verifier does not
 redownload the upstream archive to authenticate them.
+
+
+## Local scientific dataset catalog
+
+Verified CSV datasets can now be indexed in a small persistent SQLite catalog.
+The catalog stores metadata and file paths rather than copying or modifying
+research data. Registration first runs the provenance verifier:
+
+```python
+from aurora.datasets.catalog import DatasetCatalog
+
+with DatasetCatalog("artifacts/scientific-data/catalog.sqlite") as catalog:
+    record, integrity = catalog.register(
+        "artifacts/real-data/airfoil-self-noise/airfoil_self_noise.provenance.json",
+        "artifacts/real-data/airfoil-self-noise/airfoil_self_noise.csv",
+    )
+    print(integrity.verified, record.columns)
+    for item in catalog.search("frequency", license="CC BY 4.0"):
+        print(item.dataset_id, item.title, item.row_count)
+    selected = catalog.get(record.dataset_id, verify=True)
+```
+
+Search is metadata-only and does not reread large data files. Before using a
+record in an experiment, get it with verification enabled (the default); this
+rechecks the manifest and current CSV digest against the indexed digest.
+Repeated registration of the same dataset ID updates its catalog metadata.
+The catalog is a local index, not a remote crawler, automatic downloader,
+license validator, or scientific-quality assessor.
