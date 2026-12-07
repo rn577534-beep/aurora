@@ -19,7 +19,10 @@ def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
     assert len(report.candidate_trials) >= 12
     assert len({trial.search_id for trial in report.candidate_trials}) == len(report.candidate_trials)
     assert all(trial.search_id for trial in report.candidate_trials)
-    assert any(trial.mutation.startswith(("add:", "remove:")) for trial in report.candidate_trials)
+    assert all(
+        trial.mutation.startswith(("sparsity_threshold:", "add:", "remove:"))
+        for trial in report.candidate_trials
+    )
     assert expected_terms.issubset(set(report.selected_active_terms))
     assert np.isfinite(report.final_test_rollout_rmse)
     assert report.final_test_rollout_rmse < 1e-5
