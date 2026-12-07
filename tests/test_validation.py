@@ -34,3 +34,34 @@ def test_forward_split_respects_order():
 def test_invalid_split_configuration_rejected(kwargs):
     with pytest.raises(ValueError):
         make_split(**kwargs)
+
+
+def test_grouped_three_way_split_keeps_groups_disjoint():
+    import numpy as np
+
+    from aurora.validation import make_grouped_split_indices
+
+    groups = np.repeat(np.arange(12), 3).reshape(-1, 1)
+    split = make_grouped_split_indices(groups, random_state=19)
+    train_groups = set(groups[split.train, 0])
+    validation_groups = set(groups[split.validation, 0])
+    test_groups = set(groups[split.test, 0])
+    assert train_groups.isdisjoint(validation_groups)
+    assert train_groups.isdisjoint(test_groups)
+    assert validation_groups.isdisjoint(test_groups)
+    assert split.strategy == "grouped"
+
+
+def test_grouped_three_way_split_is_reproducible_and_rejects_too_few_groups():
+    import numpy as np
+
+    from aurora.validation import make_grouped_split_indices
+
+    groups = np.repeat(np.arange(10), 2).reshape(-1, 1)
+    first = make_grouped_split_indices(groups, random_state=23)
+    second = make_grouped_split_indices(groups, random_state=23)
+    assert np.array_equal(first.train, second.train)
+    assert np.array_equal(first.validation, second.validation)
+    assert np.array_equal(first.test, second.test)
+    with pytest.raises(ValueError, match="three distinct"):
+        make_grouped_split_indices(np.repeat(np.arange(2), 4).reshape(-1, 1))
