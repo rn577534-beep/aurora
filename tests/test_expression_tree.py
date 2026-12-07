@@ -189,3 +189,33 @@ def test_expression_basis_requires_both_si_dimension_arguments():
             states, np.ones(20), states, np.ones(20),
             state_dimensions=(Dimension.base("length"),),
         )
+
+
+def test_sparse_expression_basis_can_discover_nonzero_intercept():
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    train = np.linspace(-1.0, 1.0, 160).reshape(-1, 1)
+    validation = np.linspace(-0.9, 0.9, 80).reshape(-1, 1)
+    train_target = 0.4 + 0.7 * np.sin(train[:, 0])
+    validation_target = 0.4 + 0.7 * np.sin(validation[:, 0])
+    fit = discover_expression_basis(
+        train, train_target, validation, validation_target, max_terms=3
+    )
+    prediction = sum(
+        coefficient * evaluate_expression(feature, validation)
+        for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+    )
+    assert fit.validation_rmse < 1e-6
+    assert np.sqrt(np.mean((validation_target - prediction) ** 2)) < 1e-6
+
+
+def test_sparse_expression_basis_enforces_matrix_memory_budget():
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    train = np.ones((10_000, 1))
+    validation = np.ones((10_000, 1))
+    with pytest.raises(ValueError, match="matrix budget"):
+        discover_expression_basis(
+            train, np.ones(10_000), validation, np.ones(10_000),
+            max_candidates=128,
+        )
