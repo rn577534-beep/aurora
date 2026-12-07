@@ -1,0 +1,150 @@
+"""Integrity checks for AURORA's JSON scientific-dataset manifests.
+
+A manifest is a provenance claim supplied by a dataset fetcher. Verification
+checks that claim against the local derivative; it does not authenticate the
+publisher, license, scientific validity, or independence of observations.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+@dataclass(frozen=True)
+class DatasetIntegrityReport:
+    """Machine-readable comparison of a local CSV with its provenance manifest."""
+
+    manifest_path: str
+    data_path: str
+    dataset_id: str
+    expected_sha256: str
+    actual_sha256: str
+    expected_row_count: int
+    actual_row_count: int
+    expected_columns: tuple[str, ...]
+    actual_columns: tuple[str, ...]
+    checks: tuple[tuple[str, bool], ...]
+    errors: tuple[str, ...]
+
+    @property
+    def verified(self) -> bool:
+        return not self.errors and all(passed for _, passed in self.checks)
+
+    def to_dict(self) -> dict[str, object]:
+        result = asdict(self)
+        result["verified"] = self.verified
+        return result
+
+
+def _is_sha256(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value.lower())
+    )
+
+
+def _read_manifest(path: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"could not read JSON manifest: {path}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("manifest root must be a JSON object")
+
+    required = (
+        "dataset_id", "title", "license", "retrieved_at_utc",
+        "csv_sha256", "row_count", "column_names", "column_units",
+    )
+    missing = [key for key in required if key not in payload]
+    if missing:
+        raise ValueError(f"manifest is missing required fields: {missing}")
+    for key in ("dataset_id", "title", "license", "retrieved_at_utc"):
+        if not isinstance(payload[key], str) or not payload[key].strip():
+            raise ValueError(f"manifest field {key!r} must be a non-empty string")
+    if not _is_sha256(payload["csv_sha256"]):
+        raise ValueError("manifest csv_sha256 must be a 64-character hexadecimal digest")
+    if isinstance(payload["row_count"], bool) or not isinstance(payload["row_count"], int):
+        raise ValueError("manifest row_count must be an integer")
+    if payload["row_count"] < 1:
+        raise ValueError("manifest row_count must be positive")
+    names, units = payload["column_names"], payload["column_units"]
+    if (
+        not isinstance(names, list) or not names
+        or any(not isinstance(name, str) or not name for name in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("manifest column_names must be a non-empty unique string list")
+    if (
+        not isinstance(units, list) or len(units) != len(names)
+        or any(not isinstance(unit, str) or not unit for unit in units)
+    ):
+        raise ValueError("manifest column_units must match column_names")
+    for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
+        if key in payload and not _is_sha256(payload[key]):
+            raise ValueError(f"manifest {key} must be a 64-character hexadecimal digest")
+    timestamp = payload["retrieved_at_utc"]
+    try:
+        datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError("manifest retrieved_at_utc must be ISO-8601") from exc
+    source_uri = payload.get("source_page") or payload.get("source_archive")
+    if source_uri is not None:
+        if not isinstance(source_uri, str) or urlparse(source_uri).scheme not in {"http", "https"}:
+            raise ValueError("manifest source URL must use http or https")
+    return payload
+
+
+def verify_dataset_manifest(
+    manifest_path: str | Path,
+    data_path: str | Path,
+) -> DatasetIntegrityReport:
+    """Verify a normalized CSV against its companion JSON provenance manifest.
+
+    The verifier hashes the exact CSV bytes, then independently checks its
+    header and data-row count. It never rewrites either input.
+    """
+    manifest_file = Path(manifest_path).expanduser().resolve(strict=True)
+    data_file = Path(data_path).expanduser().resolve(strict=True)
+    if not manifest_file.is_file() or not data_file.is_file():
+        raise ValueError("manifest_path and data_path must identify regular files")
+    manifest = _read_manifest(manifest_file)
+
+    digest = hashlib.sha256(data_file.read_bytes()).hexdigest()
+    with data_file.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.reader(stream)
+        try:
+            header = next(reader)
+        except StopIteration as exc:
+            raise ValueError("dataset CSV is empty") from exc
+        row_count = sum(1 for row in reader)
+    expected_columns = tuple(manifest["column_names"])  # type: ignore[arg-type]
+    actual_columns = tuple(header)
+    expected_hash = str(manifest["csv_sha256"])
+    expected_rows = int(manifest["row_count"])
+
+    checks = (
+        ("sha256_matches", digest == expected_hash),
+        ("row_count_matches", row_count == expected_rows),
+        ("column_names_match", actual_columns == expected_columns),
+        ("column_units_match_column_count", len(manifest["column_units"]) == len(expected_columns)),  # type: ignore[arg-type]
+    )
+    errors = tuple(name for name, passed in checks if not passed)
+    return DatasetIntegrityReport(
+        manifest_path=str(manifest_file),
+        data_path=str(data_file),
+        dataset_id=str(manifest["dataset_id"]),
+        expected_sha256=expected_hash,
+        actual_sha256=digest,
+        expected_row_count=expected_rows,
+        actual_row_count=row_count,
+        expected_columns=expected_columns,
+        actual_columns=actual_columns,
+        checks=checks,
+        errors=errors,
+    )
