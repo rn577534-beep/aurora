@@ -24,6 +24,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Optional PySINDy time-series ODE adapter with forward holdout
 - [x] Dataset provenance records and immutable experiment manifests
 - [x] JSON dataset-manifest integrity verification (CSV hash, row count, schema, units metadata)
+- [x] Persistent SQLite catalog for verified local scientific datasets
 - [x] Numeric CSV ingestion with SHA-256 source-file fingerprinting
 - [x] Evidence derivation graph with declared source-independence groups
 - [x] Pre-registered held-out falsification checks
@@ -400,3 +401,23 @@ python scripts/verify_dataset_manifest.py \
 
 The command exits non-zero if the local CSV and manifest disagree. It checks
 internal consistency, not source authenticity or scientific validity.
+
+
+### Index verified datasets locally
+
+AURORA can maintain a persistent SQLite catalog of CSV datasets whose JSON
+provenance manifests pass the integrity checks:
+
+```python
+from aurora.datasets.catalog import DatasetCatalog
+
+with DatasetCatalog("artifacts/scientific-data/catalog.sqlite") as catalog:
+    record, integrity = catalog.register("dataset.provenance.json", "dataset.csv")
+    print(integrity.verified)
+    print(catalog.search("frequency"))
+    print(catalog.get(record.dataset_id, verify=True))
+```
+
+The index stores metadata and paths, not copies of the source data. Metadata
+search is fast and does not reread CSV files; get() verifies the current file
+before use by default.
