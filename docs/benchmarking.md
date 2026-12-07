@@ -171,3 +171,24 @@ significance test. The repeated seeded holdouts overlap in their source data,
 so they must not be treated as independent experimental replications. The
 comparison does not correct for dataset shift, missing laboratory/specimen
 metadata, or model-selection uncertainty.
+
+
+### 2D TMz energy and grid-refinement diagnostics
+
+The 2D result now exposes `yee_modified_energy`, the cross-time energy
+quantity associated with the leapfrog Yee update. For a source-free run with
+PEC boundaries this is the relevant conservation diagnostic; the ordinary
+same-time `discrete_energy` is retained as a separate descriptive quantity.
+The modified quantity is not expected to be conserved when a soft source injects
+energy or when Mur boundaries allow energy to leave the domain.
+
+Automated checks now test source-free PEC conservation and verify that the
+error of a translated Gaussian plane wave decreases across three successively
+refined grids. These are numerical consistency and convergence checks for a
+homogeneous, lossless, normally propagating special case. They do not establish
+accuracy for oblique incidence, material interfaces, dispersive media, or
+arbitrary electromagnetic fields.
+
+Mur-1 reflection is still not characterized across a frequency/angle sweep.
+The current boundary implementation remains approximate; no reflection-free
+or PML-equivalent claim is made.
