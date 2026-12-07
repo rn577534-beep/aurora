@@ -20,6 +20,9 @@ discovery = [
   "pysr>=1.5",
   "pysindy>=1.7",
 ]
+datasets = [
+  "xlrd>=2.0",
+]
 dev = [
   "pytest>=8.0",
   "ruff>=0.6",
