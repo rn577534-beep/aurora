@@ -178,6 +178,10 @@ def test_expression_tree_virtual_lab_discovers_and_simulates_coupled_dynamics():
         validation_trajectories=4,
         test_trajectories=4,
         max_terms_per_equation=3,
+        state_dimensions={
+            "x": Dimension.dimensionless(),
+            "y": Dimension.dimensionless(),
+        },
     )
     assert report.environment == "coupled_nonlinear"
     assert len(report.equations) == 2
@@ -187,6 +191,9 @@ def test_expression_tree_virtual_lab_discovers_and_simulates_coupled_dynamics():
     assert report.validation_rollout_rmse >= 0
     assert report.final_test_rollout_rmse >= 0
     assert all(report.selected_terms)
+    assert report.si_constraints_applied
+    assert report.feature_dimensions is not None
+    assert report.coefficient_dimensions is not None
     assert "untouched test rollouts" in report.selection_rule
 
 
@@ -212,4 +219,13 @@ def test_expression_tree_virtual_lab_rejects_invalid_budget():
         run_expression_tree_virtual_discovery(
             duration=10, dt=0.001,
             training_trajectories=16, validation_trajectories=6, test_trajectories=6,
+        )
+
+
+def test_expression_tree_virtual_lab_requires_complete_state_dimensions():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    with pytest.raises(ValueError, match="every state exactly once"):
+        run_expression_tree_virtual_discovery(
+            state_dimensions={"x": Dimension.dimensionless()}
         )
