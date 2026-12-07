@@ -862,3 +862,54 @@ def test_model_family_competition_rejects_invalid_seed_and_propagates_solver_lim
         run_model_family_competition(seed=True)
     with pytest.raises(ValueError, match="max_degree"):
         run_model_family_competition(sparse_max_degree=4)
+
+
+def test_constraint_audit_is_deterministic_and_does_not_mutate_model():
+    from aurora.autonomous_lab import (
+        audit_discovered_model_constraints,
+        run_autonomous_discovery,
+    )
+
+    report = run_autonomous_discovery(
+        "evolved_generated",
+        seed=741,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    before = report.selected_coefficients
+    first = audit_discovered_model_constraints(report, seed=742, probe_points=64)
+    repeated = audit_discovered_model_constraints(report, seed=742, probe_points=64)
+    assert first == repeated
+    assert first.environment == report.environment
+    assert first.central_inversion_equivariance_error >= 0
+    assert first.linear_invariant_relative_drift is not None
+    assert report.selected_coefficients == before
+    assert len(first.interpretation) >= 3
+
+
+def test_constraint_audit_rejects_invalid_budget_and_tolerance():
+    from aurora.autonomous_lab import (
+        audit_discovered_model_constraints,
+        run_autonomous_discovery,
+    )
+
+    report = run_autonomous_discovery(
+        "exponential_decay",
+        seed=751,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="probe_points"):
+        audit_discovered_model_constraints(report, probe_points=8)
+    with pytest.raises(ValueError, match="tolerances"):
+        audit_discovered_model_constraints(report, symmetry_tolerance=0)
