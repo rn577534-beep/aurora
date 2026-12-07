@@ -1439,7 +1439,11 @@ def evaluate_model_across_designed_environments(
     def validate_range(name: str, values: tuple[float, float]) -> tuple[float, float]:
         if (
             not isinstance(values, tuple) or len(values) != 2
-            or not all(np.isfinite(value) for value in values)
+            or any(
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not np.isfinite(value)
+                for value in values
+            )
             or values[0] <= 0 or values[1] < values[0]
             or values[1] / values[0] > 10
         ):
