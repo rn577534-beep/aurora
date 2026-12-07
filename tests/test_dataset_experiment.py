@@ -3,9 +3,16 @@ from __future__ import annotations
 import hashlib
 import json
 
+import numpy as np
 import pytest
 
-from aurora.datasets.experiment import run_provenance_linear_experiment
+from aurora.datasets.experiment import (
+    frozen_model_from_report,
+    load_frozen_linear_model,
+    predict_frozen_linear_model,
+    run_provenance_linear_experiment,
+    save_frozen_linear_model,
+)
 
 
 def _write_grouped_dataset(root, dataset_id="motion"):
@@ -79,3 +86,39 @@ def test_experiment_rejects_dataset_without_group_columns(tmp_path):
         run_provenance_linear_experiment(
             manifest, csv_path, experiment_id="no-groups"
         )
+
+
+
+def test_frozen_model_artifact_round_trip_replays_predictions_and_detects_tampering(tmp_path):
+    manifest, csv_path = _write_grouped_dataset(tmp_path)
+    report = run_provenance_linear_experiment(
+        manifest, csv_path, experiment_id="replay-motion", seed=23
+    )
+    model = frozen_model_from_report(report)
+    artifact_path = save_frozen_linear_model(model, tmp_path / "models" / "motion.json")
+    loaded = load_frozen_linear_model(artifact_path)
+
+    probe = np.asarray([[0.0], [1.5], [3.0]])
+    predictions = predict_frozen_linear_model(loaded, probe)
+    assert predictions == pytest.approx([1.5, 4.875, 8.25])
+    assert loaded.model_sha256 == report.model_sha256
+    assert loaded.feature_quantities == ("time",)
+    assert loaded.target_quantity == "position"
+
+    payload = json.loads(artifact_path.read_text(encoding="utf-8"))
+    payload["intercept"] += 1.0
+    artifact_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="fingerprint verification failed"):
+        load_frozen_linear_model(artifact_path)
+
+
+def test_frozen_model_rejects_wrong_feature_shape_and_non_finite_values(tmp_path):
+    manifest, csv_path = _write_grouped_dataset(tmp_path)
+    report = run_provenance_linear_experiment(
+        manifest, csv_path, experiment_id="shape-motion", seed=23
+    )
+    model = frozen_model_from_report(report)
+    with pytest.raises(ValueError, match="declared column count"):
+        predict_frozen_linear_model(model, np.ones((2, 2)))
+    with pytest.raises(ValueError, match="finite matrix"):
+        predict_frozen_linear_model(model, np.asarray([[float("nan")]]))
