@@ -291,3 +291,22 @@ error model. Akaike weights are not probabilities that a model is true.
 Falsification and dimensional status are not inferred from prediction arrays:
 they must come from separate tests and are shown explicitly. The comparison
 does not establish causality, mechanism, physical law, or external validity.
+
+## Expression-tree discovery on independent public datasets
+
+The real-data workflow now includes AURORA's sparse multi-term expression-tree
+search on both Airfoil Self-Noise and Concrete Compressive Strength. Each repeat
+uses a three-way group-disjoint split: training groups fit coefficients,
+validation groups select basis size, and untouched test groups provide the
+reported final score. The train-mean, standardized linear, and sparse
+polynomial baselines use the same training and test rows. The expression-tree
+path standardizes inputs using training statistics only and reports equations
+in those normalized coordinates; these are predictive representations, not
+dimensionally validated physical laws.
+
+For Airfoil, complete recorded condition groups are held together. For
+Concrete, identical ingredient recipes remain in one partition. The Concrete
+source still lacks specimen, laboratory and batch identifiers, so the split
+cannot establish experimental independence. Results will be published only
+after the real-data GitHub Actions workflow completes; no expression-tree
+performance numbers are claimed before that run.
