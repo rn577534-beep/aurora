@@ -72,7 +72,25 @@ class AutonomousDiscoveryReport:
         return asdict(self)
 
 
-def _system(name: str) -> VirtualSystem:
+def _system(name: str, *, seed: int = 42) -> VirtualSystem:
+    if name == "generated":
+        rng = np.random.default_rng(seed)
+        decay = float(rng.uniform(0.55, 1.0))
+        cubic = float(rng.uniform(0.04, 0.16))
+        sine_amplitude = float(rng.uniform(0.05, 0.35) * decay)
+        return VirtualSystem(
+            name=f"generated_seed_{seed}",
+            state_names=("x",),
+            parameters={
+                "decay_rate": decay,
+                "cubic_damping": cubic,
+                "sine_amplitude": sine_amplitude,
+            },
+            rhs=lambda y: np.array([
+                -decay * y[0] - cubic * y[0] ** 3 + sine_amplitude * np.sin(y[0])
+            ], dtype=float),
+            initial_condition=lambda generator: np.array([generator.uniform(-1.0, 1.0)]),
+        )
     if name == "exponential_decay":
         return VirtualSystem(
             name=name,
@@ -108,7 +126,7 @@ def _system(name: str) -> VirtualSystem:
             initial_condition=lambda rng: np.array([rng.uniform(-2.4, 2.4)]),
         )
     raise ValueError(
-        "unknown virtual environment; choose exponential_decay, "
+        "unknown virtual environment; choose generated, exponential_decay, "
         "logistic_growth, damped_oscillator, or sinusoidal_dynamics"
     )
 
@@ -293,7 +311,7 @@ def run_autonomous_discovery(
     if steps * (training_trajectories + validation_trajectories + test_trajectories) > 250_000:
         raise ValueError("virtual lab resource limit exceeded (250,000 integration steps)")
 
-    system = _system(environment)
+    system = _system(environment, seed=seed)
     seed_sequence = np.random.SeedSequence(seed)
     train_seed, validation_seed, test_seed = seed_sequence.spawn(3)
     train_rng = np.random.default_rng(train_seed)
@@ -416,7 +434,13 @@ def run_autonomous_discovery(
 
 def run_virtual_discovery_suite(*, seed: int = 42) -> tuple[AutonomousDiscoveryReport, ...]:
     """Run the three built-in virtual recovery experiments with distinct seeds."""
-    names = ("exponential_decay", "logistic_growth", "damped_oscillator", "sinusoidal_dynamics")
+    names = (
+        "exponential_decay",
+        "logistic_growth",
+        "damped_oscillator",
+        "sinusoidal_dynamics",
+        "generated",
+    )
     return tuple(
         run_autonomous_discovery(name, seed=seed + index)
         for index, name in enumerate(names)
