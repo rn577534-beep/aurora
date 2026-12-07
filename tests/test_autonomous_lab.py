@@ -181,7 +181,7 @@ def test_expression_tree_virtual_lab_discovers_and_simulates_coupled_dynamics():
     )
     assert report.environment == "coupled_nonlinear"
     assert len(report.equations) == 2
-    assert all(report.candidate_features_per_equation > 0)
+    assert all(count > 0 for count in report.candidate_features_per_equation)
     assert np.isfinite(report.validation_rollout_rmse)
     assert np.isfinite(report.final_test_rollout_rmse)
     assert report.validation_rollout_rmse >= 0
