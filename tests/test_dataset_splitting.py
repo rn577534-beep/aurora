@@ -108,3 +108,26 @@ def test_splits_require_valid_fractions(tmp_path):
         split_rows_by_provenance(
             manifest, csv_path, train_fraction=0.8, validation_fraction=0.2, test_fraction=0.2
         )
+
+
+def test_dataset_lineage_split_keeps_shared_subject_ids_together(tmp_path):
+    first, _ = _write_dataset(tmp_path, "subject-a", ["shared-subject", "A"])
+    second, _ = _write_dataset(tmp_path, "subject-b", ["shared-subject", "B"])
+    third, _ = _write_dataset(tmp_path, "subject-c", ["C", "D"])
+    fourth, _ = _write_dataset(tmp_path, "subject-d", ["E", "F"])
+    fifth, _ = _write_dataset(tmp_path, "subject-e", ["G", "H"])
+
+    split = split_datasets_by_lineage([first, second, third, fourth, fifth], seed=31)
+    membership = {}
+    for name in ("train", "validation", "test"):
+        for dataset_id in getattr(split, f"{name}_dataset_ids"):
+            membership[dataset_id] = name
+    assert membership["subject-a"] == membership["subject-b"]
+
+
+def test_dataset_lineage_split_refuses_fewer_than_three_independent_components(tmp_path):
+    first, _ = _write_dataset(tmp_path, "linked-a", ["A", "B"], study="same-study")
+    second, _ = _write_dataset(tmp_path, "linked-b", ["C", "D"], study="same-study")
+    third, _ = _write_dataset(tmp_path, "linked-c", ["E", "F"], study="same-study")
+    with pytest.raises(ValueError, match="at least three independent provenance groups"):
+        split_datasets_by_lineage([first, second, third])
