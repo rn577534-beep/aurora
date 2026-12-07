@@ -355,6 +355,7 @@ def discover_expression_basis(
     max_candidates: int = 96,
     state_dimensions: tuple[Dimension, ...] | None = None,
     target_dimension: Dimension | None = None,
+    priority_features: tuple[Expression, ...] = (),
 ) -> ExpressionBasisFit:
     """Discover a sparse sum of expression trees using train/validation only.
 
@@ -382,6 +383,12 @@ def discover_expression_basis(
     if state_dimensions is not None and len(state_dimensions) != train_states.shape[1]:
         raise ValueError("state_dimensions must match the state-column count")
 
+    if not isinstance(priority_features, tuple) or any(
+        not isinstance(tree, Expression)
+        or tree.depth > max_depth or tree.node_count > max_nodes
+        for tree in priority_features
+    ):
+        raise ValueError("priority_features must be a tuple of bounded Expression trees")
     trees = list(generate_expression_trees(
         train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
     ))
@@ -393,7 +400,7 @@ def discover_expression_basis(
     evolved = evolve_expression_trees(
         train_states,
         train_target,
-        initial_trees=trees,
+        initial_trees=(*priority_features, *trees),
         max_depth=max_depth,
         max_nodes=max_nodes,
         population_size=min(32, max_candidates),
@@ -403,7 +410,7 @@ def discover_expression_basis(
     )
     seed_limit = max(1, max_candidates // 2)
     evolved_limit = max_candidates - seed_limit
-    trees = trees[:seed_limit] + list(evolved[:evolved_limit])
+    trees = list(priority_features) + trees[:seed_limit] + list(evolved[:evolved_limit])
     trees = list({tree.canonical(): tree for tree in trees}.values())
     trees.insert(0, Expression("constant", value=1.0))
     unique: dict[str, Expression] = {}
