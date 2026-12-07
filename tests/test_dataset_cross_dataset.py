@@ -85,3 +85,18 @@ def test_frozen_evaluator_rejects_rank_deficient_source(tmp_path):
         run_frozen_linear_cross_dataset_evaluation(
             source_manifest, source_csv, target_manifest, target_csv
         )
+
+
+def test_frozen_evaluator_rejects_exact_row_overlap_with_different_file_hashes(tmp_path):
+    source_manifest, source_csv = _write_dataset(
+        tmp_path, "overlap-source", feature_unit="s", target_unit="m",
+        feature_values=[0, 1, 2], target_values=[1, 3, 5],
+    )
+    target_manifest, target_csv = _write_dataset(
+        tmp_path, "overlap-target", feature_unit="s", target_unit="m",
+        feature_values=[0, 3, 4], target_values=[1, 7, 9],
+    )
+    with pytest.raises(ValueError, match="independence audit rejected"):
+        run_frozen_linear_cross_dataset_evaluation(
+            source_manifest, source_csv, target_manifest, target_csv
+        )
