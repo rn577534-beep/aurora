@@ -173,10 +173,11 @@ def split_rows_by_provenance(
         raise ValueError("seed must be an integer")
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     assigned = _assign_groups(groups, fractions, seed)
+    assigned_sets = {name: set(rows) for name, rows in assigned.items()}
     group_assignment = {
         name: sum(
             1 for rows in groups.values()
-            if rows and rows[0] in set(assigned[name])
+            if rows and rows[0] in assigned_sets[name]
         )
         for name in assigned
     }
