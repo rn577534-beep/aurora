@@ -1525,6 +1525,201 @@ def evaluate_model_across_designed_environments(
 
 
 @dataclass(frozen=True)
+class AdversarialEnvironmentSearchReport:
+    """A bounded search for virtual environments that expose model weakness."""
+
+    search_seed: int
+    rounds_completed: int
+    candidate_budget: int
+    objective: str
+    trials: tuple[DesignedEnvironmentTrial, ...]
+    round_best_environment_names: tuple[str, ...]
+    worst_environment: DesignedEnvironmentTrial
+    independent_audit: DesignedEnvironmentTrial
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def search_adversarial_environments(
+    source_report: AutonomousTreeDiscoveryReport,
+    *,
+    search_seed: int,
+    candidates_per_round: int = 4,
+    rounds: int = 3,
+    probe_trajectories: int = 8,
+    initial_state_scale_bounds: tuple[float, float] = (0.5, 1.8),
+    dynamics_scale_bounds: tuple[float, float] = (0.6, 1.6),
+) -> AdversarialEnvironmentSearchReport:
+    """Search bounded virtual parameter space for scenarios maximizing model error.
+
+    The first round explores broadly. Later rounds perturb the strongest
+    counterexample's initial-state and dynamics scales, retaining bounded
+    candidates and deterministic seeds. The selected adversarial scenario is
+    then reconstructed with an independent generator seed for a separate
+    confirmation audit; audit results do not alter the search winner.
+    """
+    if not isinstance(search_seed, int) or isinstance(search_seed, bool):
+        raise ValueError("search_seed must be an integer")
+    if source_report.state_names != ("x", "y"):
+        raise ValueError("source model must have the two-state (x, y) schema")
+    if (
+        not isinstance(candidates_per_round, int) or isinstance(candidates_per_round, bool)
+        or not 2 <= candidates_per_round <= 8
+    ):
+        raise ValueError("candidates_per_round must be from 2 through 8")
+    if not isinstance(rounds, int) or isinstance(rounds, bool) or not 1 <= rounds <= 5:
+        raise ValueError("rounds must be from 1 through 5")
+    if (
+        not isinstance(probe_trajectories, int) or isinstance(probe_trajectories, bool)
+        or not 2 <= probe_trajectories <= 64
+    ):
+        raise ValueError("probe_trajectories must be from 2 through 64")
+
+    def bounds(name: str, pair: tuple[float, float]) -> tuple[float, float]:
+        if (
+            not isinstance(pair, tuple) or len(pair) != 2
+            or any(
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not np.isfinite(value)
+                for value in pair
+            )
+            or pair[0] <= 0 or pair[1] <= pair[0] or pair[1] / pair[0] > 10
+        ):
+            raise ValueError(f"{name} must be a positive increasing pair with ratio <= 10")
+        return float(pair[0]), float(pair[1])
+
+    initial_bounds = bounds("initial_state_scale_bounds", initial_state_scale_bounds)
+    dynamics_bounds = bounds("dynamics_scale_bounds", dynamics_scale_bounds)
+    rng = np.random.default_rng(np.random.SeedSequence([search_seed, 77129]))
+    trials: list[DesignedEnvironmentTrial] = []
+    round_winners: list[str] = []
+    incumbent: DesignedEnvironmentTrial | None = None
+
+    def evaluate(index: int, round_index: int, initial_scale: float, dynamics_scale: float) -> DesignedEnvironmentTrial:
+        environment_seed = int(
+            np.random.SeedSequence([search_seed, round_index, index, 66013]).generate_state(1)[0]
+        )
+        base = _generate_virtual_system(environment_seed)
+        system = VirtualSystem(
+            name=f"adversarial_evolved_generated_{environment_seed}",
+            state_names=base.state_names,
+            parameters={
+                **base.parameters,
+                "search_seed": float(search_seed),
+                "search_round": float(round_index),
+                "initial_state_scale": initial_scale,
+                "dynamics_scale": dynamics_scale,
+            },
+            rhs=lambda state, rhs=base.rhs, scale=dynamics_scale: scale * rhs(state),
+            initial_condition=lambda generator, initial=base.initial_condition, scale=initial_scale: (
+                scale * initial(generator)
+            ),
+        )
+        failure = analyze_model_failures(
+            source_report,
+            system.name,
+            target_seed=environment_seed,
+            probe_trajectories=probe_trajectories,
+            counterexamples=min(5, probe_trajectories),
+            target_system=system,
+        )
+        return DesignedEnvironmentTrial(
+            environment_name=system.name,
+            environment_seed=environment_seed,
+            initial_state_scale=initial_scale,
+            dynamics_scale=dynamics_scale,
+            aggregate_rollout_rmse=failure.aggregate_rollout_rmse,
+            worst_trajectory_rmse=failure.worst_trajectory_rmse,
+            failure_classification=failure.failure_classification,
+            per_state_rmse=failure.per_state_rmse,
+        )
+
+    total = candidates_per_round * rounds
+    for round_index in range(rounds):
+        for candidate_index in range(candidates_per_round):
+            if incumbent is None or round_index == 0:
+                initial_scale = float(rng.uniform(*initial_bounds))
+                dynamics_scale = float(rng.uniform(*dynamics_bounds))
+            else:
+                # Anneal perturbation radius while concentrating around the
+                # current worst observed scenario.
+                radius = 0.30 / (round_index ** 0.5)
+                initial_scale = float(np.clip(
+                    rng.normal(incumbent.initial_state_scale, radius),
+                    *initial_bounds,
+                ))
+                dynamics_scale = float(np.clip(
+                    rng.normal(incumbent.dynamics_scale, radius),
+                    *dynamics_bounds,
+                ))
+            trial = evaluate(candidate_index, round_index, initial_scale, dynamics_scale)
+            trials.append(trial)
+            if incumbent is None or trial.worst_trajectory_rmse > incumbent.worst_trajectory_rmse:
+                incumbent = trial
+        round_trials = trials[round_index * candidates_per_round:(round_index + 1) * candidates_per_round]
+        round_winners.append(max(
+            round_trials, key=lambda item: item.worst_trajectory_rmse
+        ).environment_name)
+
+    assert incumbent is not None
+    audit_seed = int(
+        np.random.SeedSequence([search_seed, 99991]).generate_state(1)[0]
+    )
+    audit_base = _generate_virtual_system(audit_seed)
+    audit_system = VirtualSystem(
+        name=f"adversarial_audit_{audit_seed}",
+        state_names=audit_base.state_names,
+        parameters={
+            **audit_base.parameters,
+            "search_seed": float(search_seed),
+            "initial_state_scale": incumbent.initial_state_scale,
+            "dynamics_scale": incumbent.dynamics_scale,
+            "independent_audit": "true",
+        },
+        rhs=lambda state, rhs=audit_base.rhs, scale=incumbent.dynamics_scale: scale * rhs(state),
+        initial_condition=lambda generator, initial=audit_base.initial_condition, scale=incumbent.initial_state_scale: (
+            scale * initial(generator)
+        ),
+    )
+    audit_failure = analyze_model_failures(
+        source_report,
+        audit_system.name,
+        target_seed=audit_seed,
+        probe_trajectories=probe_trajectories,
+        counterexamples=min(5, probe_trajectories),
+        target_system=audit_system,
+    )
+    audit = DesignedEnvironmentTrial(
+        environment_name=audit_system.name,
+        environment_seed=audit_seed,
+        initial_state_scale=incumbent.initial_state_scale,
+        dynamics_scale=incumbent.dynamics_scale,
+        aggregate_rollout_rmse=audit_failure.aggregate_rollout_rmse,
+        worst_trajectory_rmse=audit_failure.worst_trajectory_rmse,
+        failure_classification=audit_failure.failure_classification,
+        per_state_rmse=audit_failure.per_state_rmse,
+    )
+    return AdversarialEnvironmentSearchReport(
+        search_seed=search_seed,
+        rounds_completed=rounds,
+        candidate_budget=total,
+        objective="maximize worst_trajectory_rmse on generated virtual probe trajectories",
+        trials=tuple(trials),
+        round_best_environment_names=tuple(round_winners),
+        worst_environment=incumbent,
+        independent_audit=audit,
+        limitations=(
+            "Search varies only initial-state scale and global dynamics scale around one allowlisted two-state generator.",
+            "The search objective uses the simulator oracle and may overfit this finite synthetic generator family.",
+            "The independent audit changes the generated equation seed but reuses the selected scales; it is a confirmation, not a fully independent physical experiment.",
+            "A high-error scenario is a counterexample to this model within this virtual family, not proof that the model is universally invalid.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class FailureDrivenEvolutionReport:
     """A failure-guided child model with validation selection and a separate audit."""
 
