@@ -24,6 +24,7 @@ from aurora.discovery.equation_grammar import (
     search_equation_candidates,
 )
 from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
+from aurora.evaluation import bootstrap_linear_coefficient_intervals
 from aurora.discovery.expression_tree import (
     Expression,
     ExpressionBasisFit,
@@ -836,6 +837,8 @@ class AutonomousTreeDiscoveryReport:
     candidate_features_per_equation: tuple[int, ...]
     selected_features: tuple[tuple[Expression, ...], ...]
     selected_coefficients: tuple[tuple[float, ...], ...]
+    coefficient_intervals: tuple[tuple[tuple[float, float], ...], ...]
+    uncertainty_method: str
     feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     coefficient_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     si_constraints_applied: bool
@@ -856,6 +859,7 @@ def run_expression_tree_virtual_discovery(
     test_trajectories: int = 6,
     max_terms_per_equation: int = 3,
     max_candidates: int = 96,
+    bootstrap_repetitions: int = 200,
     state_dimensions: dict[str, Dimension] | None = None,
 ) -> AutonomousTreeDiscoveryReport:
     """Discover multi-term expression-tree ODEs and test them in simulation.
@@ -878,6 +882,8 @@ def run_expression_tree_virtual_discovery(
         raise ValueError("max_terms_per_equation must be from 1 through 8")
     if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or not 1 <= max_candidates <= 256:
         raise ValueError("max_candidates must be from 1 through 256")
+    if not isinstance(bootstrap_repetitions, int) or isinstance(bootstrap_repetitions, bool) or not 50 <= bootstrap_repetitions <= 1000:
+        raise ValueError("bootstrap_repetitions must be from 50 through 1000")
     steps_float = duration / dt
     steps = int(round(steps_float))
     if steps < 2 or not np.isclose(steps * dt, duration, rtol=1e-9, atol=1e-12):
@@ -934,6 +940,18 @@ def run_expression_tree_virtual_discovery(
             ),
         ))
 
+    coefficient_intervals = []
+    for output_index, fit in enumerate(fits):
+        design = np.column_stack([
+            evaluate_expression(feature, train_states) for feature in fit.features
+        ])
+        coefficient_intervals.append(bootstrap_linear_coefficient_intervals(
+            design,
+            train_derivatives[:, output_index],
+            repetitions=bootstrap_repetitions,
+            random_state=seed + 1009 * (output_index + 1),
+        ))
+
     def discovered_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
         row = state.reshape(1, -1)
         values = []
@@ -972,6 +990,11 @@ def run_expression_tree_virtual_discovery(
         candidate_features_per_equation=tuple(fit.candidate_count for fit in fits),
         selected_features=tuple(tuple(fit.features) for fit in fits),
         selected_coefficients=tuple(tuple(float(value) for value in fit.coefficients) for fit in fits),
+        coefficient_intervals=tuple(coefficient_intervals),
+        uncertainty_method=(
+            f"{bootstrap_repetitions}-replicate row bootstrap conditional on selected features; "
+            "does not include feature-selection uncertainty or systematic error"
+        ),
         feature_dimensions=(
             tuple(
                 tuple(
@@ -1017,6 +1040,7 @@ class ExpressionTreeTransferReport:
     rollout_rmse: float
     transferred_without_refitting: bool
     target_parameters: tuple[tuple[str, float], ...]
+    failure_reason: str | None
 
 
 def evaluate_expression_tree_transfer(
@@ -1062,13 +1086,18 @@ def evaluate_expression_tree_transfer(
 
     rng = np.random.default_rng(target_seed)
     initials = tuple(target.initial_condition(rng) for _ in range(trajectories))
-    score = _rollout_rmse(
-        transferred_rhs,
-        target,
-        initials,
-        dt=source_report.integration_step,
-        steps=source_report.integration_steps,
-    )
+    try:
+        score = _rollout_rmse(
+            transferred_rhs,
+            target,
+            initials,
+            dt=source_report.integration_step,
+            steps=source_report.integration_steps,
+        )
+        failure_reason = None
+    except (FloatingPointError, ValueError, OverflowError) as error:
+        score = float("inf")
+        failure_reason = str(error)
     return ExpressionTreeTransferReport(
         source_environment=source_report.environment,
         target_environment=target.name,
@@ -1080,4 +1109,5 @@ def evaluate_expression_tree_transfer(
         target_parameters=tuple(sorted(
             (key, float(value)) for key, value in target.parameters.items()
         )),
+        failure_reason=failure_reason,
     )
