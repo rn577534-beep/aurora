@@ -1998,6 +1998,158 @@ def run_generated_expression_ensemble(
 
 
 @dataclass(frozen=True)
+class ModelFamilyTrial:
+    """One distinct bounded equation-model family in a shared-data contest."""
+
+    family_id: str
+    family_name: str
+    equations: tuple[str, ...]
+    selected_terms: tuple[tuple[str, ...], ...]
+    validation_rollout_rmse: float
+    held_out_test_rollout_rmse: float
+    validation_rank: int
+    selected_by_validation: bool
+
+
+@dataclass(frozen=True)
+class ModelFamilyCompetitionReport:
+    """Cross-family comparison with validation-only selection and held-out test."""
+
+    environment: str
+    seed: int
+    trials: tuple[ModelFamilyTrial, ...]
+    selected_family_id: str
+    selected_validation_rollout_rmse: float
+    selected_held_out_test_rollout_rmse: float
+    shared_split_policy: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_model_family_competition(
+    environment: str = "evolved_generated",
+    *,
+    seed: int = 42,
+    dt: float = 0.025,
+    duration: float = 1.0,
+    training_trajectories: int = 10,
+    validation_trajectories: int = 4,
+    test_trajectories: int = 4,
+    sparse_max_degree: int = 3,
+    sparse_population_size: int = 12,
+    sparse_evolution_generations: int = 2,
+    tree_max_terms_per_equation: int = 4,
+    tree_max_candidates: int = 64,
+    bootstrap_repetitions: int = 50,
+) -> ModelFamilyCompetitionReport:
+    """Compare two distinct bounded equation-search families on common splits.
+
+    The sparse feature-set evolutionary solver and expression-tree solver
+    independently regenerate the same deterministic environment and seeded
+    train/validation/test initial conditions. Validation rollout error alone
+    selects the winner; held-out test errors are reported but never ranked.
+    """
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    sparse = run_autonomous_discovery(
+        environment,
+        seed=seed,
+        dt=dt,
+        duration=duration,
+        training_trajectories=training_trajectories,
+        validation_trajectories=validation_trajectories,
+        test_trajectories=test_trajectories,
+        max_degree=sparse_max_degree,
+        population_size=sparse_population_size,
+        evolution_generations=sparse_evolution_generations,
+    )
+    tree = run_expression_tree_virtual_discovery(
+        environment,
+        seed=seed,
+        dt=dt,
+        duration=duration,
+        training_trajectories=training_trajectories,
+        validation_trajectories=validation_trajectories,
+        test_trajectories=test_trajectories,
+        max_terms_per_equation=tree_max_terms_per_equation,
+        max_candidates=tree_max_candidates,
+        bootstrap_repetitions=bootstrap_repetitions,
+    )
+    if sparse.environment != tree.environment or sparse.state_names != tree.state_names:
+        raise RuntimeError("model-family contenders did not share the same environment schema")
+    sparse_winner_id = sparse.finalist_search_ids[0]
+    sparse_winner = next(
+        (item for item in sparse.candidate_trials if item.search_id == sparse_winner_id),
+        None,
+    )
+    if sparse_winner is None:
+        raise RuntimeError("sparse family winner was not present in its candidate ledger")
+    scores = (
+        float(sparse_winner.validation_rollout_rmse),
+        float(tree.validation_rollout_rmse),
+    )
+    test_scores = (
+        float(sparse.final_test_rollout_rmse),
+        float(tree.final_test_rollout_rmse),
+    )
+    if not np.isfinite(scores).all() or not np.isfinite(test_scores).all():
+        raise FloatingPointError("model-family competition produced non-finite rollout scores")
+    complexities = (
+        len(sparse.selected_active_terms),
+        sum(len(items) for items in tree.selected_terms),
+    )
+    order = sorted(range(2), key=lambda index: (scores[index], complexities[index], index))
+    ranks = {index: rank + 1 for rank, index in enumerate(order)}
+    winner_index = order[0]
+    trials = (
+        ModelFamilyTrial(
+            family_id="sparse_feature_evolution",
+            family_name="Sparse feature-set evolution",
+            equations=sparse.selected_equations,
+            selected_terms=(sparse.selected_active_terms,),
+            validation_rollout_rmse=scores[0],
+            held_out_test_rollout_rmse=test_scores[0],
+            validation_rank=ranks[0],
+            selected_by_validation=winner_index == 0,
+        ),
+        ModelFamilyTrial(
+            family_id="expression_tree",
+            family_name="Expression-tree symbolic search",
+            equations=tree.equations,
+            selected_terms=tree.selected_terms,
+            validation_rollout_rmse=scores[1],
+            held_out_test_rollout_rmse=test_scores[1],
+            validation_rank=ranks[1],
+            selected_by_validation=winner_index == 1,
+        ),
+    )
+    winner = trials[winner_index]
+    return ModelFamilyCompetitionReport(
+        environment=sparse.environment,
+        seed=seed,
+        trials=trials,
+        selected_family_id=winner.family_id,
+        selected_validation_rollout_rmse=winner.validation_rollout_rmse,
+        selected_held_out_test_rollout_rmse=winner.held_out_test_rollout_rmse,
+        shared_split_policy=(
+            "Both solvers regenerate the same seeded virtual system and use "
+            "identical SeedSequence(seed).spawn(3) train, validation, and test "
+            "initial-condition streams. Validation RMSE alone selects the "
+            "family; held-out test scores are descriptive and excluded from selection."
+        ),
+        limitations=(
+            "Only two bounded equation-search families currently compete; these are not unrestricted scientific theories.",
+            "The families use overlapping allowlisted mathematical primitives, so structural independence is limited.",
+            "The shared simulator is synthetic; the result measures prediction of that simulator, not physical truth or causality.",
+            "The held-out test split is a synthetic initial-condition holdout, not independent laboratory replication.",
+            "This comparison does not yet invent new observables, measurement processes, or experimental protocols.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ExpressionHypothesisTrial:
     """One competing model configuration evaluated on shared data splits."""
 
