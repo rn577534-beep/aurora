@@ -9,6 +9,7 @@ on:
       - "scripts/fetch_airfoil_dataset.py"
       - "scripts/benchmark_airfoil_real_data.py"
       - "scripts/fetch_concrete_dataset.py"
+      - "scripts/catalog_real_datasets.py"
       - "scripts/benchmark_concrete_real_data.py"
       - "scripts/__init__.py"
       - ".github/workflows/real-data-benchmark.yml"
@@ -40,10 +41,14 @@ jobs:
         run: python scripts/fetch_concrete_dataset.py
       - name: Compare four models on complete ingredient-recipe holdouts with validation groups
         run: python scripts/benchmark_concrete_real_data.py --repeats 10
-      - name: Upload both real-data provenance and benchmark reports
+      - name: Verify and register every fetched real dataset
+        run: python scripts/catalog_real_datasets.py --root artifacts/real-data --database artifacts/scientific-data/catalog.sqlite
+      - name: Upload real-data provenance, benchmark reports, and persistent catalog
         uses: actions/upload-artifact@v4
         with:
           name: aurora-multi-domain-real-data-benchmarks
-          path: artifacts/real-data/
+          path: |
+            artifacts/real-data/
+            artifacts/scientific-data/catalog.sqlite
           if-no-files-found: error
           retention-days: 30
