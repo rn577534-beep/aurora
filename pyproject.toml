@@ -23,6 +23,10 @@ discovery = [
 datasets = [
   "xlrd>=2.0",
 ]
+analytics = [
+  "duckdb>=1.1",
+  "polars>=1.0",
+]
 dev = [
   "pytest>=8.0",
   "ruff>=0.6",
