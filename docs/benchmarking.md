@@ -681,9 +681,10 @@ infer hidden parentage from similar values or claim scientific causality.
 AURORA now provides two leakage-resistant split operations in
 aurora.datasets.splitting.
 
-For one CSV, split_rows_by_provenance verifies the manifest and keeps every
-shared values in columns marked group or identifier (joined transitively) entirely
-inside one partition. It refuses to split if no such columns are declared, if
+For one CSV, split_rows_by_provenance verifies the manifest and keeps rows
+that share any value in a column marked group or identifier in the same
+partition. Overlapping keys are joined transitively, so a unique record ID
+does not separate rows that belong to the same subject group. It refuses to split if no such columns are declared, if
 any group key is missing, or if fewer than three distinct groups are available.
 The split is deterministic for a fixed seed and returns zero-based data-row
 indices (the CSV header is not counted).
@@ -726,9 +727,9 @@ Limitations: only declared metadata can be enforced. Hidden duplicate
 subjects, undocumented specimen reuse, inaccurate source IDs, and missing
 lineage remain undetectable. A group-disjoint split is a leakage-control
 measure, not proof of independent experiments, representative sampling, or
-external validity. Both split reports retain SHA-256 hashes for the exact source CSVs and manifests.
-Keep the split report, seed, and source documentation with each benchmark for
-reproducibility.
+external validity. Both split reports retain SHA-256 hashes for the exact source
+CSVs and manifests. Keep the split report, seed, and source documentation with
+each benchmark for reproducibility.
 
 
 Run the dataset-collection split directly against a directory of verified
