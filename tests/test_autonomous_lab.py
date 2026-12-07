@@ -230,3 +230,51 @@ def test_expression_tree_virtual_lab_requires_complete_state_dimensions():
         run_expression_tree_virtual_discovery(
             state_dimensions={"x": Dimension.dimensionless()}
         )
+
+
+def test_symbolic_tree_transfer_is_no_refit_under_parameter_shift():
+    from aurora.autonomous_lab import (
+        evaluate_expression_tree_transfer,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear",
+        seed=311,
+        training_trajectories=12,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_candidates=64,
+        state_dimensions={
+            "x": Dimension.dimensionless(),
+            "y": Dimension.dimensionless(),
+        },
+    )
+    transfer = evaluate_expression_tree_transfer(
+        source,
+        "coupled_nonlinear_shifted",
+        target_seed=312,
+        trajectories=4,
+    )
+    assert transfer.source_environment == "coupled_nonlinear"
+    assert transfer.target_environment == "coupled_nonlinear_shifted"
+    assert transfer.transferred_without_refitting
+    assert transfer.trajectories_evaluated == 4
+    assert np.isfinite(transfer.rollout_rmse)
+    assert transfer.rollout_rmse >= 0
+    assert transfer.target_parameters
+
+
+def test_symbolic_tree_transfer_rejects_different_state_schema():
+    from aurora.autonomous_lab import (
+        evaluate_expression_tree_transfer,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear", seed=313, max_candidates=32
+    )
+    with pytest.raises(ValueError, match="identical state schemas"):
+        evaluate_expression_tree_transfer(
+            source, "exponential_decay", target_seed=314
+        )
