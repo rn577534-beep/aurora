@@ -1158,6 +1158,87 @@ def run_expression_tree_virtual_discovery(
 
 
 @dataclass(frozen=True)
+class GeneratedExpressionEnsembleReport:
+    """Replicated expression-tree recovery across independently generated ODEs."""
+
+    base_seed: int
+    reports: tuple[AutonomousTreeDiscoveryReport, ...]
+    equation_structure_frequencies: tuple[tuple[tuple[str, int], ...], ...]
+    median_test_rollout_rmse: float
+    worst_test_rollout_rmse: float
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def run_generated_expression_ensemble(
+    *,
+    seed: int = 42,
+    environments: int = 3,
+    dt: float = 0.025,
+    duration: float = 1.0,
+    training_trajectories: int = 8,
+    validation_trajectories: int = 3,
+    test_trajectories: int = 3,
+    max_terms_per_equation: int = 3,
+    max_candidates: int = 48,
+    bootstrap_repetitions: int = 50,
+) -> GeneratedExpressionEnsembleReport:
+    """Run independent structure discovery on multiple seeded generated ODEs.
+
+    Every environment gets its own generator seed and independently sampled
+    trajectories. Frequencies count exact canonical terms selected in each
+    state equation; they measure recurrence in this finite ensemble, not
+    scientific universality or truth.
+    """
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if not isinstance(environments, int) or isinstance(environments, bool) or not 2 <= environments <= 12:
+        raise ValueError("environments must be from 2 through 12")
+    reports = tuple(
+        run_expression_tree_virtual_discovery(
+            "evolved_generated",
+            seed=seed + index,
+            dt=dt,
+            duration=duration,
+            training_trajectories=training_trajectories,
+            validation_trajectories=validation_trajectories,
+            test_trajectories=test_trajectories,
+            max_terms_per_equation=max_terms_per_equation,
+            max_candidates=max_candidates,
+            bootstrap_repetitions=bootstrap_repetitions,
+        )
+        for index in range(environments)
+    )
+    state_count = len(reports[0].state_names)
+    if any(len(report.state_names) != state_count for report in reports):
+        raise RuntimeError("generated ensemble contains incompatible state schemas")
+    frequencies: list[tuple[tuple[str, int], ...]] = []
+    for equation_index in range(state_count):
+        counts: dict[str, int] = {}
+        for report in reports:
+            for term in set(report.selected_terms[equation_index]):
+                counts[term] = counts.get(term, 0) + 1
+        frequencies.append(tuple(sorted(counts.items(), key=lambda item: (-item[1], item[0]))))
+    scores = np.asarray([report.final_test_rollout_rmse for report in reports], dtype=float)
+    if not np.isfinite(scores).all():
+        raise FloatingPointError("generated ensemble produced a non-finite held-out score")
+    return GeneratedExpressionEnsembleReport(
+        base_seed=seed,
+        reports=reports,
+        equation_structure_frequencies=tuple(frequencies),
+        median_test_rollout_rmse=float(np.median(scores)),
+        worst_test_rollout_rmse=float(np.max(scores)),
+        limitations=(
+            "All environments are synthetic outputs of the same bounded two-state generator grammar.",
+            "Structure frequencies measure recurrence within this finite seeded ensemble, not universal laws.",
+            "Held-out test trajectories are synthetic and do not constitute independent laboratory validation.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ExpressionTreeTransferReport:
     source_environment: str
     target_environment: str
