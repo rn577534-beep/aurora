@@ -34,11 +34,11 @@ jobs:
         run: ruff check src tests scripts
       - name: Download and validate official UCI dataset
         run: python scripts/fetch_airfoil_dataset.py
-      - name: Compare three models on identical grouped holdouts
+      - name: Compare four models on identical group-disjoint train/test partitions
         run: python scripts/benchmark_airfoil_real_data.py --repeats 10 --output artifacts/real-data/airfoil-self-noise/benchmark-report.json
       - name: Download and validate second official UCI dataset
         run: python scripts/fetch_concrete_dataset.py
-      - name: Compare three models on complete ingredient-recipe holdouts
+      - name: Compare four models on complete ingredient-recipe holdouts with validation groups
         run: python scripts/benchmark_concrete_real_data.py --repeats 10
       - name: Upload both real-data provenance and benchmark reports
         uses: actions/upload-artifact@v4
