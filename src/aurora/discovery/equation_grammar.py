@@ -55,8 +55,8 @@ def build_feature_library(
     include_nonlinear_transforms: bool = True,
 ) -> tuple[FeatureTerm, ...]:
     """Build polynomial and optional domain-safe nonlinear features."""
-    if state_count < 1 or not 1 <= max_degree <= 3:
-        raise ValueError("state_count must be positive and max_degree must be 1..3")
+    if not 1 <= state_count <= 8 or not 1 <= max_degree <= 3:
+        raise ValueError("state_count must be 1..8 and max_degree must be 1..3")
     terms: list[FeatureTerm] = [FeatureTerm("constant", ())]
     for degree in range(1, max_degree + 1):
         terms.extend(
@@ -268,22 +268,40 @@ def search_equation_candidates(
             current_score, _, _ = structural_score(structural_active)
             for structural_round in range(structural_mutation_rounds):
                 proposals: list[tuple[float, str, list[int], NDArray[np.float64], float]] = []
-                for term_index in structural_active:
-                    if len(structural_active) <= 1:
-                        break
-                    proposal = [value for value in structural_active if value != term_index]
+                # Limit each round to two informed proposals to keep the
+                # search cost linear in feature count rather than refitting
+                # every possible neighboring structure.
+                if len(structural_active) > 1:
+                    strengths = np.max(np.abs(structural_coefficients), axis=1)
+                    weakest_position = int(np.argmin(strengths))
+                    removed_index = structural_active[weakest_position]
+                    proposal = [
+                        value for value in structural_active if value != removed_index
+                    ]
                     score, fitted_coefficients, proposal_rmse = structural_score(proposal)
                     proposals.append((
-                        score, f"remove:{allowed_terms[term_index].label}",
+                        score, f"remove:{allowed_terms[removed_index].label}",
                         proposal, fitted_coefficients, proposal_rmse,
                     ))
-                for term_index in range(len(allowed_terms)):
-                    if term_index in structural_active:
-                        continue
-                    proposal = sorted([*structural_active, term_index])
+                residual = derivatives - (
+                    design[:, structural_active] @ structural_coefficients
+                )
+                inactive = [
+                    index for index in range(len(allowed_terms))
+                    if index not in structural_active
+                ]
+                if inactive:
+                    normalized_correlation = np.abs(
+                        (design[:, inactive] / norms[inactive][None, :]).T @ residual
+                    )
+                    strongest_position = int(np.argmax(np.max(
+                        normalized_correlation, axis=1
+                    )))
+                    added_index = inactive[strongest_position]
+                    proposal = sorted([*structural_active, added_index])
                     score, fitted_coefficients, proposal_rmse = structural_score(proposal)
                     proposals.append((
-                        score, f"add:{allowed_terms[term_index].label}",
+                        score, f"add:{allowed_terms[added_index].label}",
                         proposal, fitted_coefficients, proposal_rmse,
                     ))
                 if not proposals:
