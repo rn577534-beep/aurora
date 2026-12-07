@@ -195,7 +195,7 @@ or PML-equivalent claim is made.
 
 ### Normal-incidence Mur-1 boundary regression
 
-A source-free Gaussian plane pulse is initialized with its staggered magnetic
+A source-free, transversely tapered Gaussian pulse is initialized with its staggered magnetic
 field and propagated toward the right boundary. A fixed interior probe records
 the incident and returned pulse in separate time windows. The regression
 compares the returned-to-incident peak-amplitude ratio for Mur-1 and PEC under
