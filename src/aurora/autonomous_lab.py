@@ -1425,9 +1425,9 @@ def run_failure_driven_evolution(
         raise ValueError("max_terms_per_equation must be from 1 through 8")
     if (
         not isinstance(max_candidates, int) or isinstance(max_candidates, bool)
-        or not 1 <= max_candidates <= 256
+        or not 2 <= max_candidates <= 256
     ):
-        raise ValueError("max_candidates must be from 1 through 256")
+        raise ValueError("failure-guided evolution requires 2 through 256 candidates")
 
     failure = analyze_model_failures(
         source_report,
@@ -1485,7 +1485,9 @@ def run_failure_driven_evolution(
                     break
             if len(proposals) >= 4:
                 break
-    priority = tuple(proposals[key] for key in sorted(proposals))
+    priority = tuple(
+        proposals[key] for key in sorted(proposals)
+    )[: max_candidates - 1]
     per_equation = tuple(
         priority if index == output_index else ()
         for index in range(len(target.state_names))
