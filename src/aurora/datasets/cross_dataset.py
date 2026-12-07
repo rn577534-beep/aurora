@@ -16,6 +16,7 @@ import numpy as np
 
 from aurora.datasets.compatibility import compare_dataset_compatibility
 from aurora.datasets.manifest import verify_dataset_manifest
+from aurora.datasets.independence import audit_dataset_independence
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,9 @@ class FrozenCrossDatasetReport:
     target_residual_std: float
     refitted_on_target: bool
     compatibility: dict[str, object]
+    independence_status: str
+    independence_audit: dict[str, object]
+    independent_holdout_verified: bool
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -97,6 +101,11 @@ def run_frozen_linear_cross_dataset_evaluation(
     gate = compare_dataset_compatibility(source_manifest, target_manifest)
     if not gate.compatible:
         raise ValueError("cross-dataset compatibility rejected: " + "; ".join(gate.reasons))
+    independence = audit_dataset_independence(
+        source_manifest, source_csv, target_manifest, target_csv
+    )
+    if independence.reasons:
+        raise ValueError("dataset independence audit rejected the pair: " + "; ".join(independence.reasons))
 
     source_meta = _manifest(source_manifest)
     target_meta = _manifest(target_manifest)
@@ -164,4 +173,7 @@ def run_frozen_linear_cross_dataset_evaluation(
         target_residual_std=float(np.std(residual)),
         refitted_on_target=False,
         compatibility=gate.to_dict(),
+        independence_status=independence.status,
+        independence_audit=independence.to_dict(),
+        independent_holdout_verified=independence.safe_for_independent_holdout,
     )
