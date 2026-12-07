@@ -1,8 +1,8 @@
-"""Conservative checks for whether two datasets can share a model schema.
+"""Conservative checks for whether two datasets can share a frozen model schema.
 
-This module checks declared semantics and units only. It does not establish
-that two experiments are independent, identically distributed, or physically
-equivalent.
+This module checks declared semantics and unit conversion only. It does not
+establish experimental independence, identical distributions, or physical
+equivalence.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ _UNIT_SCALE: dict[str, tuple[str, float]] = {
 
 @dataclass(frozen=True)
 class DatasetCompatibilityReport:
-    """Auditable decision about using one dataset's schema against another."""
+    """Auditable schema decision and target-to-source numeric conversions."""
 
     source_dataset_id: str
     target_dataset_id: str
@@ -34,9 +34,26 @@ class DatasetCompatibilityReport:
     reasons: tuple[str, ...]
     target_quantity: str | None
     feature_quantities: tuple[str, ...]
+    target_to_source_scales: tuple[tuple[str, float], ...]
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
+
+    def convert_target_values_to_source_units(self, quantity: str, values: object):
+        """Convert target-dataset numeric values into the frozen model's units."""
+        if not self.compatible:
+            raise ValueError("cannot convert values for incompatible datasets")
+        scales = dict(self.target_to_source_scales)
+        if quantity not in scales:
+            raise KeyError(f"quantity has no declared conversion: {quantity}")
+        try:
+            import numpy as np
+        except ImportError as exc:  # pragma: no cover - NumPy is a core dependency
+            raise RuntimeError("NumPy is required for unit conversion") from exc
+        array = np.asarray(values, dtype=float)
+        if not np.all(np.isfinite(array)):
+            raise ValueError("values must be finite")
+        return array * scales[quantity]
 
 
 def _load(path: str | Path) -> dict[str, object]:
@@ -65,7 +82,7 @@ def _schema(payload: dict[str, object]) -> tuple[dict[str, tuple[str, str]], str
     if not isinstance(phenomenon, str) or not phenomenon.strip():
         raise ValueError("manifest must declare a non-empty phenomenon")
     if not isinstance(dataset_id, str) or not dataset_id.strip():
-        raise ValueError("manifest must declare a dataset_id")
+        raise ValueError("manifest must declare a non-empty dataset_id")
     columns: dict[str, tuple[str, str]] = {}
     for name, unit, role, quantity in zip(names, units, roles, quantities, strict=True):
         if not all(isinstance(item, str) and item.strip() for item in (name, unit, role, quantity)):
@@ -81,56 +98,72 @@ def _schema(payload: dict[str, object]) -> tuple[dict[str, tuple[str, str]], str
     return columns, phenomenon, dataset_id
 
 
-def _units_compatible(first: str, second: str) -> bool:
-    left, right = _UNIT_SCALE.get(first), _UNIT_SCALE.get(second)
-    return left is not None and right is not None and left[0] == right[0]
+def _conversion_scale(target_unit: str, source_unit: str) -> float | None:
+    """Return multiplier converting target values to source-model units."""
+    target = _UNIT_SCALE.get(target_unit)
+    source = _UNIT_SCALE.get(source_unit)
+    if target is None or source is None or target[0] != source[0]:
+        return None
+    return target[1] / source[1]
 
 
 def compare_dataset_compatibility(
     source_manifest: str | Path,
     target_manifest: str | Path,
 ) -> DatasetCompatibilityReport:
-    """Check if a frozen model schema can be applied without target refitting.
+    """Check whether target data can be evaluated by a frozen source model.
 
-    Target quantities and all feature quantities must match exactly by their
-    declared canonical names. Unit conversion is allowed only within a known
-    unit family. Phenomena must also match; otherwise a shared equation would
-    be an unjustified cross-domain transfer.
+    Quantity names and phenomenon labels must match exactly. Target numeric
+    values are converted to the source model's units using reported scales.
+    Matching CSV hashes are rejected as copied data, even if IDs differ.
     """
-    source, source_phenomenon, source_id = _schema(_load(source_manifest))
-    target, target_phenomenon, target_id = _schema(_load(target_manifest))
+    source_payload = _load(source_manifest)
+    target_payload = _load(target_manifest)
+    source, source_phenomenon, source_id = _schema(source_payload)
+    target, target_phenomenon, target_id = _schema(target_payload)
     reasons: list[str] = []
+    scales: dict[str, float] = {}
     if source_id == target_id:
         reasons.append("source and target refer to the same dataset_id")
+    source_hash = source_payload.get("csv_sha256")
+    target_hash = target_payload.get("csv_sha256")
+    if isinstance(source_hash, str) and source_hash and source_hash == target_hash:
+        reasons.append("source and target declare the same CSV SHA-256; copied data is not an independent holdout")
     if source_phenomenon != target_phenomenon:
-        reasons.append(
-            f"phenomenon mismatch: {source_phenomenon!r} vs {target_phenomenon!r}"
-        )
+        reasons.append(f"phenomenon mismatch: {source_phenomenon!r} vs {target_phenomenon!r}")
+
     source_targets = {key: unit for key, (role, unit) in source.items() if role == "target"}
     target_targets = {key: unit for key, (role, unit) in target.items() if role == "target"}
+    target_quantity: str | None = None
     if len(source_targets) != 1 or len(target_targets) != 1:
         reasons.append("each dataset must declare exactly one target quantity")
-        target_quantity = None
     else:
         source_target, source_target_unit = next(iter(source_targets.items()))
         target_quantity, target_target_unit = next(iter(target_targets.items()))
         if source_target != target_quantity:
             reasons.append(f"target quantity mismatch: {source_target!r} vs {target_quantity!r}")
-        elif not _units_compatible(source_target_unit, target_target_unit):
-            reasons.append(
-                f"target units are not safely convertible: {source_target_unit!r} vs {target_target_unit!r}"
-            )
+        else:
+            scale = _conversion_scale(target_target_unit, source_target_unit)
+            if scale is None:
+                reasons.append(f"target units are not safely convertible: {source_target_unit!r} vs {target_target_unit!r}")
+            else:
+                scales[target_quantity] = scale
+
     source_features = {key: unit for key, (role, unit) in source.items() if role == "feature"}
     target_features = {key: unit for key, (role, unit) in target.items() if role == "feature"}
     if set(source_features) != set(target_features):
         reasons.append("feature quantity sets differ")
     else:
         for quantity in sorted(source_features):
-            if not _units_compatible(source_features[quantity], target_features[quantity]):
+            scale = _conversion_scale(target_features[quantity], source_features[quantity])
+            if scale is None:
                 reasons.append(
                     f"feature {quantity!r} units are not safely convertible: "
                     f"{source_features[quantity]!r} vs {target_features[quantity]!r}"
                 )
+            else:
+                scales[quantity] = scale
+
     return DatasetCompatibilityReport(
         source_dataset_id=source_id,
         target_dataset_id=target_id,
@@ -138,4 +171,5 @@ def compare_dataset_compatibility(
         reasons=tuple(reasons),
         target_quantity=target_quantity,
         feature_quantities=tuple(sorted(source_features)),
+        target_to_source_scales=tuple(sorted(scales.items())) if not reasons else (),
     )
