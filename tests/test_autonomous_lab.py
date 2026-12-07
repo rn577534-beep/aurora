@@ -323,3 +323,16 @@ def test_expression_tree_bootstrap_budget_is_validated():
 
     with pytest.raises(ValueError, match="bootstrap_repetitions"):
         run_expression_tree_virtual_discovery(bootstrap_repetitions=10)
+
+
+def test_conditional_bootstrap_interval_marks_missing_samples_unavailable():
+    from aurora.autonomous_lab import _conditional_bootstrap_interval
+
+    assert _conditional_bootstrap_interval([]) is None
+    interval = _conditional_bootstrap_interval([1.0, 2.0, 3.0, 4.0])
+    assert interval is not None
+    assert len(interval) == 2
+    assert np.isfinite(interval).all()
+    assert interval[0] <= interval[1]
+    with pytest.raises(ValueError, match="must be finite"):
+        _conditional_bootstrap_interval([1.0, float("nan")])
