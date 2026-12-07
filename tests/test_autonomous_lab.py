@@ -15,7 +15,9 @@ from aurora.autonomous_lab import run_autonomous_discovery, run_virtual_discover
 def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
     report = run_autonomous_discovery(environment, seed=11)
     assert report.generated_trajectories == {"training": 12, "validation": 4, "test": 4}
-    assert len(report.candidate_trials) == 3
+    assert len(report.candidate_trials) == 12
+    assert all(trial.search_id for trial in report.candidate_trials)
+    assert all(trial.mutation.startswith("sparsity_threshold:") for trial in report.candidate_trials)
     assert expected_terms.issubset(set(report.selected_active_terms))
     assert np.isfinite(report.final_test_rollout_rmse)
     assert report.final_test_rollout_rmse < 1e-5
