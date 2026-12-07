@@ -294,6 +294,7 @@ def search_equation_candidates(
                     index for index in range(len(allowed_terms))
                     if index not in structural_active
                 ]
+                strongest_inactive: int | None = None
                 if inactive:
                     normalized_correlation = np.abs(
                         (design[:, inactive] / norms[inactive][None, :]).T @ residual
@@ -301,13 +302,32 @@ def search_equation_candidates(
                     strongest_position = int(np.argmax(np.max(
                         normalized_correlation, axis=1
                     )))
-                    added_index = inactive[strongest_position]
-                    proposal = sorted([*structural_active, added_index])
+                    strongest_inactive = inactive[strongest_position]
+                    proposal = sorted([*structural_active, strongest_inactive])
                     score, fitted_coefficients, proposal_rmse = structural_score(proposal)
                     proposals.append((
-                        score, f"add:{allowed_terms[added_index].label}",
+                        score, f"add:{allowed_terms[strongest_inactive].label}",
                         proposal, fitted_coefficients, proposal_rmse,
                     ))
+                # Replace the weakest active term with the strongest
+                # residual-correlated inactive term. This explores a new
+                # structure without growing the model or enumerating all pairs.
+                if structural_active and strongest_inactive is not None:
+                    strengths = np.max(np.abs(structural_coefficients), axis=1)
+                    weakest_position = int(np.argmin(strengths))
+                    removed_index = structural_active[weakest_position]
+                    proposal = sorted([
+                        value for value in structural_active
+                        if value != removed_index
+                    ] + [strongest_inactive])
+                    if proposal != structural_active:
+                        score, fitted_coefficients, proposal_rmse = structural_score(proposal)
+                        proposals.append((
+                            score,
+                            f"replace:{allowed_terms[removed_index].label}->"
+                            f"{allowed_terms[strongest_inactive].label}",
+                            proposal, fitted_coefficients, proposal_rmse,
+                        ))
                 if not proposals:
                     break
                 best = min(proposals, key=lambda item: (item[0], item[1]))
