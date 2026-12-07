@@ -90,3 +90,27 @@ def test_si_constraints_record_coefficient_dimensions():
 def test_search_rejects_invalid_input_shapes_or_nonfinite_values(states, derivatives, names):
     with pytest.raises(ValueError):
         search_equation_candidates(states, derivatives, names)
+
+
+def test_nonlinear_feature_library_is_bounded_and_evaluates_safely():
+    states = np.array([[-2.0], [0.0], [2.0]])
+    terms = build_feature_library(1, 1)
+    kinds = {term.kind for term in terms}
+    assert {"tanh", "exp_neg_square", "log1p_square", "rational_saturating"} <= kinds
+    matrix = evaluate_features(states, terms)
+    assert np.isfinite(matrix).all()
+    assert np.all(np.abs(matrix[:, [i for i, term in enumerate(terms))
+        if term.kind == "tanh"]]) <= 1.0)
+
+
+def test_si_constraints_exclude_all_nonlinear_transforms_for_dimensioned_states():
+    states = np.linspace(0.1, 1.0, 30).reshape(-1, 1)
+    candidates = search_equation_candidates(
+        states, -states, ("position",), max_degree=1,
+        state_dimensions={"position": Dimension.base("length")},
+    )
+    nonlinear = {
+        "sin", "cos", "tanh", "exp_neg_square",
+        "log1p_square", "rational_saturating",
+    }
+    assert all(term.kind not in nonlinear for item in candidates for term in item.terms)
