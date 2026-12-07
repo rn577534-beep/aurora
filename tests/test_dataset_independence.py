@@ -98,3 +98,17 @@ def test_rejects_incompatible_dataset_pair(tmp_path):
     target_m.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="semantically compatible"):
         audit_dataset_independence(source_m, source_c, target_m, target_c)
+
+
+def test_complete_declared_metadata_still_does_not_prove_independence(tmp_path):
+    source_m, source_c, target_m, target_c = _pair(
+        tmp_path, "complete-source", "complete-target",
+        [(1, 2, "source-group-1"), (2, 4, "source-group-2")],
+        [(3, 6, "target-group-3"), (4, 8, "target-group-4")],
+        extra_source={"upstream_source_ids": ["source-A"]},
+        extra_target={"upstream_source_ids": ["source-B"], "laboratory_id": "lab-2"},
+    )
+    report = audit_dataset_independence(source_m, source_c, target_m, target_c)
+    assert report.status == "no_declared_overlap_detected"
+    assert report.warnings == ()
+    assert report.safe_for_independent_holdout is False
