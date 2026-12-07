@@ -41,17 +41,22 @@ def test_sparse_search_records_parent_child_mutation_lineage():
     assert all(np.isfinite(item.training_rmse) for item in candidates)
 
 
-def test_si_constraints_reject_dimensioned_trigonometric_arguments():
+def test_si_constraints_exclude_trigonometric_terms_for_dimensioned_states():
     states = np.linspace(0.1, 1.0, 30).reshape(-1, 1)
     derivatives = -states
-    with pytest.raises(ValueError, match="must be dimensionless"):
-        search_equation_candidates(
-            states,
-            derivatives,
-            ("position",),
-            max_degree=1,
-            state_dimensions={"position": Dimension.base("length")},
-        )
+    candidates = search_equation_candidates(
+        states,
+        derivatives,
+        ("position",),
+        max_degree=1,
+        state_dimensions={"position": Dimension.base("length")},
+    )
+    assert candidates
+    assert all(
+        term.kind not in {"sin", "cos"}
+        for candidate in candidates
+        for term in candidate.terms
+    )
 
 
 def test_si_constraints_record_coefficient_dimensions():
