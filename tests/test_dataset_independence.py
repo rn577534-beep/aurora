@@ -63,7 +63,7 @@ def test_detects_shared_group_and_upstream_source_ids(tmp_path):
     source_m, source_c, target_m, target_c = _pair(
         tmp_path, "source", "target",
         [(1, 2, "subject-1"), (2, 4, "subject-2")],
-        [(3, 6, "subject-3"), (4, 8, "subject-4")],
+        [(3, 6, "subject-2"), (4, 8, "subject-4")],
         extra_source={"upstream_source_ids": ["source-archive-A"]},
         extra_target={"upstream_source_ids": ["source-archive-A"]},
     )
