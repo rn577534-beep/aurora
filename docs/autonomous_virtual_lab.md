@@ -28,8 +28,11 @@ provided by a caller.
 The default search starts with up to 12 sparse candidates per environment
 (three polynomial degree settings multiplied by four sparsity thresholds),
 then adds up to two structural mutations per sparse candidate when a proposal
-improves the BIC-like training score. The actual candidate count therefore
-varies with the data and is bounded by the mutation budget. The fourth environment provides a
+improves the BIC-like training score. Each round evaluates at most two informed
+proposals (remove the weakest fitted term or add the strongest residual-correlated
+term), keeping the search cheaper than exhaustive neighbor enumeration. The
+actual candidate count varies with the data and is bounded by the mutation
+budget. The grammar currently accepts at most eight state variables. The fourth environment provides a
 held-out recovery check for a genuinely trigonometric right-hand side. The grammar and mutation
 budget are bounded; generated source code is never executed.
 
