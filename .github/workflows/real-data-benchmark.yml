@@ -8,13 +8,15 @@ on:
       - "src/aurora/datasets/**"
       - "scripts/fetch_airfoil_dataset.py"
       - "scripts/benchmark_airfoil_real_data.py"
+      - "scripts/fetch_concrete_dataset.py"
+      - "scripts/benchmark_concrete_real_data.py"
       - ".github/workflows/real-data-benchmark.yml"
 
 permissions:
   contents: read
 
 jobs:
-  airfoil-real-data:
+  multi-domain-real-data:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,7 +26,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install package and test dependencies
-        run: python -m pip install -e ".[dev]"
+        run: python -m pip install -e ".[dev,datasets]"
       - name: Run automated tests
         run: pytest
       - name: Run Ruff
@@ -33,10 +35,14 @@ jobs:
         run: python scripts/fetch_airfoil_dataset.py
       - name: Compare three models on identical grouped holdouts
         run: python scripts/benchmark_airfoil_real_data.py --repeats 10 --output artifacts/real-data/airfoil-self-noise/benchmark-report.json
-      - name: Upload data provenance and benchmark report
+      - name: Download and validate second official UCI dataset
+        run: python scripts/fetch_concrete_dataset.py
+      - name: Compare three models on complete ingredient-recipe holdouts
+        run: python scripts/benchmark_concrete_real_data.py --repeats 10
+      - name: Upload both real-data provenance and benchmark reports
         uses: actions/upload-artifact@v4
         with:
-          name: aurora-airfoil-baseline-comparison
-          path: artifacts/real-data/airfoil-self-noise/
+          name: aurora-multi-domain-real-data-benchmarks
+          path: artifacts/real-data/
           if-no-files-found: error
           retention-days: 30
