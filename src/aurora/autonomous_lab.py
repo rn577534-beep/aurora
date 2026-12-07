@@ -1998,6 +1998,112 @@ def run_generated_expression_ensemble(
 
 
 @dataclass(frozen=True)
+class ConstraintAuditReport:
+    """Numerical symmetry and linear-invariant diagnostics for a frozen model."""
+
+    environment: str
+    seed: int
+    probe_points: int
+    central_inversion_equivariance_error: float
+    central_inversion_equivariant: bool
+    candidate_linear_invariant: tuple[float, ...] | None
+    linear_invariant_relative_drift: float | None
+    linear_invariant_detected: bool
+    interpretation: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def audit_discovered_model_constraints(
+    report: AutonomousDiscoveryReport,
+    *,
+    seed: int = 731,
+    probe_points: int = 128,
+    symmetry_tolerance: float = 0.05,
+    invariant_tolerance: float = 0.01,
+) -> ConstraintAuditReport:
+    """Audit a frozen discovered vector field for inversion symmetry and
+    approximate linear conserved quantities on independent probe states.
+
+    The audit does not refit coefficients. A linear invariant is a candidate
+    c with c·f(x) approximately zero over the probe set. Both checks are
+    numerical diagnostics, not proofs of a physical law.
+    """
+    if not isinstance(report, AutonomousDiscoveryReport):
+        raise TypeError("report must be an AutonomousDiscoveryReport")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if (
+        not isinstance(probe_points, int) or isinstance(probe_points, bool)
+        or not 32 <= probe_points <= 2048
+    ):
+        raise ValueError("probe_points must be an integer from 32 through 2048")
+    if (
+        not np.isfinite(symmetry_tolerance) or not 0 < symmetry_tolerance <= 1
+        or not np.isfinite(invariant_tolerance) or not 0 < invariant_tolerance <= 1
+    ):
+        raise ValueError("audit tolerances must be finite and in (0, 1]")
+    if len(report.state_names) != len(report.selected_coefficients):
+        raise ValueError("report state and coefficient dimensions do not match")
+    if not report.selected_term_specs:
+        raise ValueError("report does not contain selected term specifications")
+    terms = tuple(FeatureTerm(kind, tuple(indices)) for kind, indices in report.selected_term_specs)
+    coefficients = np.asarray(report.selected_coefficients, dtype=float)
+    if coefficients.shape != (len(terms), len(report.state_names)) or not np.isfinite(coefficients).all():
+        raise ValueError("report contains invalid selected coefficients")
+    rhs = _make_rhs(coefficients, terms)
+    rng = np.random.default_rng(np.random.SeedSequence([seed, 9049]))
+    states = rng.uniform(-0.8, 0.8, size=(probe_points, len(report.state_names)))
+    forward = np.vstack([rhs(state) for state in states])
+    reverse = np.vstack([rhs(-state) for state in states])
+    denominator = max(float(np.sqrt(np.mean(forward**2))), 1e-12)
+    symmetry_error = float(np.sqrt(np.mean((forward + reverse) ** 2)) / denominator)
+    symmetry_ok = symmetry_error <= symmetry_tolerance
+
+    _, singular_values, right_vectors = np.linalg.svd(forward, full_matrices=False)
+    if len(report.state_names) == 1:
+        invariant_vector = np.asarray([1.0])
+        invariant_residual = float(np.linalg.norm(forward @ invariant_vector) / max(np.linalg.norm(forward), 1e-12))
+    else:
+        invariant_vector = right_vectors[-1]
+        pivot = int(np.argmax(np.abs(invariant_vector)))
+        if invariant_vector[pivot] < 0:
+            invariant_vector = -invariant_vector
+        invariant_residual = float(
+            np.linalg.norm(forward @ invariant_vector)
+            / max(np.linalg.norm(forward), 1e-12)
+        )
+    # A one-dimensional state space has no nontrivial linear invariant unless
+    # its vector field is identically zero; reject the trivial null solution.
+    invariant_found = (
+        invariant_residual <= invariant_tolerance
+        and float(np.linalg.norm(forward)) > 1e-10
+        and (len(report.state_names) > 1 or invariant_residual <= 1e-10)
+    )
+    interpretation = (
+        "Central inversion test compares f(-x) with -f(x) on independent probe states; a small residual is numerical support, not proof of symmetry.",
+        "Linear-invariant search estimates a direction c for which c·f(x) is near zero; it only searches linear conserved quantities and may miss nonlinear invariants.",
+        "A failed invariant search does not prove that no conservation law exists; the candidate model and finite probe region may be inadequate.",
+        "The audit uses a frozen fitted model and synthetic probe states; it is not a physical conservation-law measurement.",
+    )
+    return ConstraintAuditReport(
+        environment=report.environment,
+        seed=seed,
+        probe_points=probe_points,
+        central_inversion_equivariance_error=symmetry_error,
+        central_inversion_equivariant=symmetry_ok,
+        candidate_linear_invariant=(
+            tuple(float(value) for value in invariant_vector)
+            if invariant_found else None
+        ),
+        linear_invariant_relative_drift=invariant_residual,
+        linear_invariant_detected=invariant_found,
+        interpretation=interpretation,
+    )
+
+
+@dataclass(frozen=True)
 class ModelFamilyTrial:
     """One distinct bounded equation-model family in a shared-data contest."""
 
