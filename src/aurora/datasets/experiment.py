@@ -575,9 +575,11 @@ def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, o
 
     if (
         isinstance(model.schema_version, bool)
+        or not isinstance(model.schema_version, int)
         or model.schema_version != 1
         or not model.feature_quantities
         or any(not isinstance(item, str) or not item for item in model.feature_quantities)
+        or len(set(model.feature_quantities)) != len(model.feature_quantities)
         or not isinstance(model.target_quantity, str)
         or not model.target_quantity
         or not model.features
@@ -593,12 +595,23 @@ def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, o
             or feature.depth > 4
             or feature.node_count > 31
             or any(
-                node.op == "variable"
-                and (
-                    node.index is None
-                    or isinstance(node.index, bool)
-                    or not isinstance(node.index, int)
-                    or node.index >= len(model.feature_quantities)
+                (
+                    node.op == "variable"
+                    and (
+                        node.index is None
+                        or isinstance(node.index, bool)
+                        or not isinstance(node.index, int)
+                        or node.index >= len(model.feature_quantities)
+                    )
+                )
+                or (
+                    node.op == "constant"
+                    and (
+                        node.value is None
+                        or isinstance(node.value, bool)
+                        or not isinstance(node.value, (int, float))
+                        or not math.isfinite(node.value)
+                    )
                 )
                 for node in _walk_expression(feature)
             )
