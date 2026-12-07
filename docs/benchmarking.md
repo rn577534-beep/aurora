@@ -310,3 +310,45 @@ source still lacks specimen, laboratory and batch identifiers, so the split
 cannot establish experimental independence. Results will be published only
 after the real-data GitHub Actions workflow completes; no expression-tree
 performance numbers are claimed before that run.
+
+
+## Optional DuckDB and Polars analytics
+
+The optional `analytics` extra adds DuckDB and Polars without increasing the
+core NumPy/SymPy installation footprint:
+
+```bash
+pip install "aurora-research[analytics]"
+```
+
+`aurora.datasets.analytics.profile_dataset(path)` uses DuckDB to inspect CSV
+or Parquet schema, row count, and per-column null counts inside the query
+engine. It streams a SHA-256 digest of the exact source file and returns only
+the schema and aggregate results to Python; it does not load the full table
+into a Python DataFrame.
+
+`convert_dataset_to_parquet(source, destination)` uses Polars lazy scanning
+and Parquet sinking to create a columnar analysis copy. It refuses to overwrite
+an existing destination and records both source and output hashes. CSV parsing
+can normalize formatting and inferred types, so the Parquet copy is an
+analysis artifact, not a byte-preserving replacement for the original source.
+
+Example:
+
+```python
+from aurora.datasets.analytics import profile_dataset, convert_dataset_to_parquet
+
+profile = profile_dataset("data/airfoil.csv")
+artifact = convert_dataset_to_parquet(
+    "data/airfoil.csv",
+    "data/airfoil.parquet",
+)
+print(profile.row_count, profile.columns, profile.null_counts)
+print(artifact.source_sha256, artifact.destination_sha256)
+```
+
+The analytics adapter does not assign units, establish source independence,
+or validate scientific meaning. Keep original source files and their existing
+dataset manifests; use hashes to connect derived artifacts to exact inputs.
+The optional CI job installs both packages and exercises CSV profiling,
+lazy conversion, Parquet profiling, and no-overwrite behavior.
