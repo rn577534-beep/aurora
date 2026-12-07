@@ -99,7 +99,8 @@ def test_nonlinear_feature_library_is_bounded_and_evaluates_safely():
     assert {"tanh", "exp_neg_square", "log1p_square", "rational_saturating"} <= kinds
     matrix = evaluate_features(states, terms)
     assert np.isfinite(matrix).all()
-    assert np.all(np.abs(matrix[:, [i for i, term in enumerate(terms) if term.kind == "tanh"]]) <= 1.0)
+    tanh_columns = [i for i, term in enumerate(terms) if term.kind == "tanh"]
+    assert np.all(np.abs(matrix[:, tanh_columns]) <= 1.0)
 
 
 def test_si_constraints_exclude_all_nonlinear_transforms_for_dimensioned_states():
