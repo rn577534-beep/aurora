@@ -4,7 +4,11 @@ import argparse
 import json
 from pathlib import Path
 
-from aurora.datasets.experiment import run_provenance_linear_experiment
+from aurora.datasets.experiment import (
+    frozen_model_from_report,
+    run_provenance_linear_experiment,
+    save_frozen_linear_model,
+)
 
 
 def main() -> int:
@@ -15,6 +19,7 @@ def main() -> int:
     parser.add_argument("--csv", required=True)
     parser.add_argument("--experiment-id", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--model-output", help="Optional path for the frozen JSON model artifact")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--alpha-grid", type=float, nargs="+", default=[0, 0.001, 0.01, 0.1, 1, 10])
     parser.add_argument("--train-fraction", type=float, default=0.70)
