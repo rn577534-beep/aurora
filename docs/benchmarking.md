@@ -813,3 +813,37 @@ and model SHA-256. Loading verifies the fingerprint and rejects altered
 parameters; prediction rejects non-finite inputs and incorrect feature counts.
 This is a parameter-replay artifact, not a complete environment/container lock
 or a guarantee that the original dataset remains available.
+
+
+## Provenance-aware symbolic equation experiments
+
+AURORA can now run the bounded symbolic expression-basis search directly on a
+manifested dataset with provenance-group-disjoint train/validation/test rows:
+
+```bash
+python scripts/run_provenance_symbolic_experiment.py \
+  --manifest artifacts/cohort.provenance.json \
+  --csv artifacts/cohort.csv \
+  --experiment-id cohort-symbolic-v1 \
+  --output artifacts/cohort-symbolic-report.json \
+  --model-output artifacts/cohort-symbolic-model.json \
+  --seed 42 \
+  --max-terms 3 \
+  --max-candidates 96
+```
+
+The discovery and structural-evolution functions receive training rows only.
+The basis-size selector sees validation rows, and the frozen selected model is
+evaluated on the test partition only after selection. The JSON model artifact
+stores allowlisted expression AST nodes and fitted coefficients, not Python
+code or pickle data; its SHA-256 fingerprint is checked on load and replay.
+
+This adapter is a bounded sparse expression-basis discovery system, not a
+general physical-law or ODE discovery engine. The grammar supports a finite
+set of operations and a limited number of terms/candidates. The current dataset
+adapter treats declared numeric features as state variables; it does not infer
+derivatives from static observations or automatically infer SI units from
+unit strings. A good held-out score is predictive evidence for this dataset,
+not proof of a physical law or independent laboratory replication.
+Datasets without usable provenance group columns are rejected rather than
+silently falling back to random row splitting.
