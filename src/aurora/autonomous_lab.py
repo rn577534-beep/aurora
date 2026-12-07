@@ -1427,7 +1427,7 @@ def run_failure_driven_evolution(
         not isinstance(max_candidates, int) or isinstance(max_candidates, bool)
         or not 2 <= max_candidates <= 256
     ):
-        raise ValueError("failure-guided evolution requires 2 through 256 candidates")
+        raise ValueError("max_candidates must be from 2 through 256 for failure-guided evolution")
 
     failure = analyze_model_failures(
         source_report,
