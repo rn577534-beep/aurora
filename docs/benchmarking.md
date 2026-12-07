@@ -352,3 +352,27 @@ or validate scientific meaning. Keep original source files and their existing
 dataset manifests; use hashes to connect derived artifacts to exact inputs.
 The optional CI job installs both packages and exercises CSV profiling,
 lazy conversion, Parquet profiling, and no-overwrite behavior.
+
+
+## Dataset provenance manifest verification
+
+The Airfoil and Concrete fetchers write normalized CSV files beside JSON
+provenance manifests. AURORA now verifies the manifest's declared CSV SHA-256,
+row count, exact column order, and unit-metadata alignment without modifying
+either file:
+
+```bash
+python scripts/verify_dataset_manifest.py \
+  artifacts/real-data/airfoil-self-noise/airfoil_self_noise.provenance.json \
+  artifacts/real-data/airfoil-self-noise/airfoil_self_noise.csv
+```
+
+The command exits with status 0 only when every check passes and prints a
+machine-readable JSON report. It rejects malformed manifests (including
+invalid hashes, timestamps, column metadata, and non-HTTP source URLs) and
+reports content mismatches rather than silently repairing them. The check
+establishes consistency between the local CSV and its manifest; it does not
+authenticate UCI, independently validate a license, or prove measurement
+quality, experimental independence, or scientific validity. The archive and
+extracted-workbook hashes remain provenance fields: this verifier does not
+redownload the upstream archive to authenticate them.
