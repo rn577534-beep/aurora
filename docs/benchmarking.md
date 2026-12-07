@@ -192,3 +192,16 @@ arbitrary electromagnetic fields.
 Mur-1 reflection is still not characterized across a frequency/angle sweep.
 The current boundary implementation remains approximate; no reflection-free
 or PML-equivalent claim is made.
+
+### Normal-incidence Mur-1 boundary regression
+
+A source-free Gaussian plane pulse is initialized with its staggered magnetic
+field and propagated toward the right boundary. A fixed interior probe records
+the incident and returned pulse in separate time windows. The regression
+compares the returned-to-incident peak-amplitude ratio for Mur-1 and PEC under
+the same grid and initial condition. This checks that Mur-1 reduces reflection
+relative to a deliberately reflecting PEC wall in this one normally incident,
+homogeneous case. It is not an absolute reflection-coefficient calibration,
+frequency sweep, oblique-incidence test, or PML validation; the finite pulse
+bandwidth and time-window measurement also limit interpretation.
+
