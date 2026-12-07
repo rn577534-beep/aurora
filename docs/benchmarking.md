@@ -802,3 +802,13 @@ and a caller-specified alpha grid. It does not yet search AURORA's symbolic
 expression trees, infer physical laws, or compare arbitrary model families.
 The resulting report is a reproducible baseline and an integration boundary
 for later frozen symbolic-model adapters.
+
+
+The optional `--model-output` flag also writes a portable JSON artifact for
+the selected model. Load it with `load_frozen_linear_model` and replay it with
+`predict_frozen_linear_model`. The artifact contains the exact feature order,
+target quantity, regularization value, coefficients, intercept, schema version,
+and model SHA-256. Loading verifies the fingerprint and rejects altered
+parameters; prediction rejects non-finite inputs and incorrect feature counts.
+This is a parameter-replay artifact, not a complete environment/container lock
+or a guarantee that the original dataset remains available.
