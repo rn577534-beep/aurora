@@ -55,3 +55,72 @@ def test_tmz_obeys_step_and_memory_budgets():
         simulate_fdtd_2d_tmz(_config(steps=4), execution_budget=ExecutionBudget(max_steps=2))
     with pytest.raises(ResourceLimitExceeded, match="memory"):
         simulate_fdtd_2d_tmz(_config(), execution_budget=ExecutionBudget(max_memory_bytes=10))
+
+
+def test_tmz_mur1_absorbing_edges_remain_finite_and_are_not_pec_clamped():
+    result = simulate_fdtd_2d_tmz(
+        _config(nx=61, ny=55, steps=100, boundary_condition="mur1",
+                source_i=30, source_j=27, source_center_time=10e-12,
+                source_width=4e-12)
+    )
+    assert np.isfinite(result.electric_z).all()
+    boundary = np.concatenate((
+        result.electric_z[-1, 0, :],
+        result.electric_z[-1, -1, :],
+        result.electric_z[-1, :, 0],
+        result.electric_z[-1, :, -1],
+    ))
+    assert np.any(np.abs(boundary) > 0.0)
+
+
+def test_tmz_rejects_unknown_boundary_condition():
+    with pytest.raises(ValueError, match="boundary_condition"):
+        _config(boundary_condition="pml")
+
+
+def test_tmz_validates_initial_field_shapes_and_pec_constraints():
+    config = _config(steps=2)
+    with pytest.raises(ValueError, match="initial_electric_field"):
+        simulate_fdtd_2d_tmz(config, initial_electric_field=np.zeros((3, 3)))
+    invalid = np.zeros((config.nx, config.ny))
+    invalid[0, 2] = 1.0
+    with pytest.raises(ValueError, match="PEC boundaries"):
+        simulate_fdtd_2d_tmz(config, initial_electric_field=invalid)
+
+
+def test_tmz_source_free_plane_wave_matches_analytic_translation():
+    from aurora.electromagnetics.fdtd1d import EPSILON_0, MU_0
+
+    nx, ny = 121, 9
+    dx = dy = 1e-3
+    speed = 299_792_458.0
+    dt = 0.5 * dx / speed
+    steps = 30
+    x = np.arange(nx) * dx
+    center = 0.03
+    width = 0.01
+    initial_profile = np.exp(-0.5 * ((x - center) / width) ** 2)
+    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
+    x_h = (np.arange(nx - 1) + 0.5) * dx
+    initial_hy_profile = -np.exp(
+        -0.5 * ((x_h + speed * dt / 2 - center) / width) ** 2
+    ) / np.sqrt(MU_0 / EPSILON_0)
+    initial_hy = np.repeat(initial_hy_profile[:, None], ny, axis=1)
+    config = FDTD2DTMzConfig(
+        nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
+        source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
+        source_center_time=0.0, source_width=dt * 2,
+        boundary_condition="mur1",
+    )
+    result = simulate_fdtd_2d_tmz(
+        config,
+        initial_electric_field=initial_e,
+        initial_magnetic_y=initial_hy,
+    )
+    exact = np.exp(
+        -0.5 * ((x - center - speed * steps * dt) / width) ** 2
+    )
+    observed = result.electric_z[-1, :, ny // 2]
+    interior = slice(10, -10)
+    relative_rmse = np.sqrt(np.mean((observed[interior] - exact[interior]) ** 2)) / np.max(exact)
+    assert relative_rmse < 0.03
