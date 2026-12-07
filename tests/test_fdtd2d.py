@@ -142,14 +142,9 @@ def test_tmz_source_free_yee_modified_energy_is_conserved_with_pec_walls():
     center = 0.03
     width = 0.008
     initial_profile = np.exp(-0.5 * ((x - center) / width) ** 2)
-    initial_profile[[0, -1]] = 0.0
-    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
-    x_h = (np.arange(nx - 1) + 0.5) * dx
-    eta = np.sqrt(1.25663706212e-6 / 8.8541878128e-12)
-    initial_hy_profile = -np.exp(
-        -0.5 * ((x_h + speed * dt / 2 - center) / width) ** 2
-    ) / eta
-    initial_hy = np.repeat(initial_hy_profile[:, None], ny, axis=1)
+    y_profile = np.sin(np.pi * np.arange(ny) / (ny - 1))
+    initial_e = initial_profile[:, None] * y_profile[None, :]
+    initial_hy = np.zeros((nx - 1, ny), dtype=float)
     config = FDTD2DTMzConfig(
         nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
         source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
@@ -168,7 +163,7 @@ def test_tmz_source_free_yee_modified_energy_is_conserved_with_pec_walls():
 
 def _plane_wave_translation_error(dx):
     nx = int(round(0.12 / dx)) + 1
-    ny = 5
+    ny = nx
     speed = 299_792_458.0
     dy = dx
     dt = 0.35 * dx / speed
@@ -178,7 +173,6 @@ def _plane_wave_translation_error(dx):
     center = 0.03
     width = 0.008
     profile = np.exp(-0.5 * ((x - center) / width) ** 2)
-    profile[[0, -1]] = 0.0
     initial_e = np.repeat(profile[:, None], ny, axis=1)
     x_h = (np.arange(nx - 1) + 0.5) * dx
     eta = np.sqrt(1.25663706212e-6 / 8.8541878128e-12)
@@ -190,6 +184,7 @@ def _plane_wave_translation_error(dx):
         nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
         source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
         source_center_time=0.0, source_width=2 * dt,
+        boundary_condition="mur1",
     )
     result = simulate_fdtd_2d_tmz(
         config, initial_electric_field=initial_e, initial_magnetic_y=initial_hy
