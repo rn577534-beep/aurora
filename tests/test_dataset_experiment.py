@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import hashlib
+import json
+
+import numpy as np
+import pytest
+
+from aurora.datasets.experiment import run_provenance_linear_experiment
+
+
+def _write_grouped_dataset(root, dataset_id="motion"):
+    rows = ["time_s,subject_id,position_m"]
+    for subject in range(24):
+        offset = subject * 0.07
+        for time_value in (0.0, 1.0, 2.0, 3.0):
+            rows.append(
+                f"{time_value},{subject},{1.5 + 2.25 * time_value + offset}"
+            )
+    data = ("\n".join(rows) + "\n").encode()
+    csv_path = root / f"{dataset_id}.csv"
+    csv_path.write_bytes(data)
+    payload = {
+        "dataset_id": dataset_id,
+        "title": dataset_id,
+        "source_page": "https://example.org/motion",
+        "license": "CC BY 4.0",
+        "retrieved_at_utc": "2026-12-07T12:00:00+00:00",
+        "csv_sha256": hashlib.sha256(data).hexdigest(),
+        "row_count": 96,
+        "column_names": ["time_s", "subject_id", "position_m"],
+        "column_units": ["s", "1", "m"],
+        "column_roles": ["feature", "group", "target"],
+        "column_quantities": ["time", "subject", "position"],
+        "phenomenon": "uniform_motion",
+    }
+    manifest_path = root / f"{dataset_id}.provenance.json"
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    return manifest_path, csv_path
+
+
+def test_end_to_end_experiment_uses_group_disjoint_partitions_and_validation_selection(tmp_path):
+    manifest, csv_path = _write_grouped_dataset(tmp_path)
+    report = run_provenance_linear_experiment(
+        manifest, csv_path, experiment_id="grouped-motion-baseline", seed=23
+    )
+    assert report.train_rows + report.validation_rows + report.test_rows == 96
+    assert report.train_groups + report.validation_groups + report.test_groups == 24
+    assert min(report.train_groups, report.validation_groups, report.test_groups) >= 1
+    assert report.coefficients[0] == pytest.approx(2.25, abs=1e-8)
+    assert report.test_rmse < 1e-8
+    assert report.test_evaluated_once_after_selection is True
+    assert report.refitted_on_validation is False
+    assert report.refitted_on_test is False
+    assert len(report.model_sha256) == 64
+    assert len(report.data_sha256) == 64
+    assert len(report.manifest_sha256) == 64
+    assert report == run_provenance_linear_experiment(
+        manifest, csv_path, experiment_id="grouped-motion-baseline", seed=23
+    )
+
+
+def test_experiment_rejects_invalid_regularization_grid(tmp_path):
+    manifest, csv_path = _write_grouped_dataset(tmp_path)
+    with pytest.raises(ValueError, match="finite non-negative"):
+        run_provenance_linear_experiment(
+            manifest, csv_path, experiment_id="bad-grid", alpha_grid=(0.0, float("nan"))
+        )
+
+
+def test_experiment_rejects_dataset_without_group_columns(tmp_path):
+    manifest, csv_path = _write_grouped_dataset(tmp_path)
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    payload["column_roles"] = ["feature", "metadata", "target"]
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    payload["csv_sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="no group/identifier columns"):
+        run_provenance_linear_experiment(
+            manifest, csv_path, experiment_id="no-groups"
+        )
