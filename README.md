@@ -438,3 +438,20 @@ The command emits a JSON summary of successful registrations and failures.
 The real-data GitHub Actions workflow now runs this automatically and uploads
 the SQLite catalog with the original data, provenance manifests, and benchmark
 reports.
+
+
+### Semantic dataset schemas and conservative cross-dataset checks
+
+New real-data manifests record the physical phenomenon, per-column roles
+(`feature` or `target`), canonical quantity names, experimental unit, and
+measurement method. Older manifests remain valid for provenance checks, but
+cannot pass semantic compatibility checks until these fields are supplied.
+
+Use `aurora.datasets.compatibility.compare_dataset_compatibility(source, target)`
+to check whether a frozen model's input and target quantities align across two
+datasets. It requires the same declared phenomenon and target quantity, the
+same feature-quantity set, and known-convertible units. Unknown units are
+rejected rather than guessed. This is a schema gate only; it does not prove
+independent experiments or external validity. Airfoil and Concrete are
+intentionally rejected as a cross-dataset pair because they measure different
+phenomena and targets.
