@@ -44,7 +44,9 @@ samples complete training trajectories with replacement, preserving the
 within-trajectory time sequence. For every replicate, AURORA reruns expression
 basis selection and coefficient fitting.
 
-For each term in the final selected equation, the report includes:
+For every canonical term selected in at least one bootstrap replicate,
+including alternatives absent from the final point-estimate model, the report
+includes:
 
 - **Selection frequency:** the fraction of bootstrap replicates that selected
   that same canonical expression term. Low frequency indicates structural
