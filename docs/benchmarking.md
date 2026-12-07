@@ -564,9 +564,11 @@ report = run_frozen_symbolic_cross_dataset_evaluation(
 print(report.to_dict())
 ```
 
-The equation object is a single-output adapter, not yet an automatic importer
-for every `AutonomousTreeDiscoveryReport`; callers must explicitly map the
-report's state names to manifest quantity names and select one output equation.
+Use `freeze_discovered_equation(report, output_index=...,
+state_quantities=(...), target_quantity=..., model_id=...)` to freeze one
+output equation directly from an `AutonomousTreeDiscoveryReport`. Callers must
+explicitly map the report's state names to manifest quantity names and select
+one output equation; units are checked through the dataset manifests.
 AST evaluation uses only AURORA's allowlisted expression evaluator—never
 `eval` or generated Python. A passing software test is not evidence of
 scientific generalization. Distinct file hashes still do not establish
