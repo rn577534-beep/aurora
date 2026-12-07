@@ -13,6 +13,8 @@ from itertools import combinations_with_replacement
 import numpy as np
 from numpy.typing import NDArray
 
+from aurora.constraints.dimensions import Dimension
+
 
 @dataclass(frozen=True)
 class FeatureTerm:
@@ -38,6 +40,7 @@ class EquationCandidate:
     terms: tuple[FeatureTerm, ...]
     coefficients: NDArray[np.float64]
     training_rmse: float
+    coefficient_dimensions: tuple[tuple[str, ...], ...] = ()
 
 
 def build_feature_library(state_count: int, max_degree: int) -> tuple[FeatureTerm, ...]:
@@ -84,6 +87,8 @@ def search_equation_candidates(
     max_degree: int = 3,
     thresholds: Sequence[float] = (1e-8, 1e-5, 1e-3, 1e-2),
     max_mutation_rounds: int = 8,
+    state_dimensions: dict[str, Dimension] | None = None,
+    time_dimension: Dimension | None = None,
 ) -> tuple[EquationCandidate, ...]:
     """Search bounded grammar variants using sequential thresholded least squares.
 
@@ -104,13 +109,42 @@ def search_equation_candidates(
     if any(not np.isfinite(value) or value < 0 or value >= 1 for value in thresholds):
         raise ValueError("thresholds must be finite values in [0, 1)")
 
+    if state_dimensions is not None:
+        if set(state_dimensions) != set(state_names):
+            raise ValueError("state_dimensions must define every state name exactly")
+        if any(not isinstance(value, Dimension) for value in state_dimensions.values()):
+            raise TypeError("state_dimensions values must be Dimension instances")
+        time_dimension = time_dimension or Dimension.base("time")
+    elif time_dimension is not None:
+        raise ValueError("time_dimension requires state_dimensions")
+
+    def term_dimension(term: FeatureTerm) -> Dimension:
+        if term.kind == "constant":
+            return Dimension.dimensionless()
+        if term.kind == "polynomial":
+            result = Dimension.dimensionless()
+            for index in term.indices:
+                result = result * state_dimensions[state_names[index]]
+            return result
+        argument = state_dimensions[state_names[term.indices[0]]]
+        if argument != Dimension.dimensionless():
+            raise ValueError(
+                f"{term.kind} argument {state_names[term.indices[0]]} must be dimensionless"
+            )
+        return Dimension.dimensionless()
+
     candidates: list[EquationCandidate] = []
     previous_by_degree: dict[int, str] = {}
     for degree in range(1, max_degree + 1):
         library = build_feature_library(len(state_names), degree)
         polynomial_terms = tuple(
             term for term in library
-            if term.kind != "polynomial" or len(term.indices) <= degree
+            if (term.kind != "polynomial" or len(term.indices) <= degree)
+            and (
+                state_dimensions is None
+                or term.kind in {"constant", "polynomial"}
+                or state_dimensions[state_names[term.indices[0]]] == Dimension.dimensionless()
+            )
         )
         design = evaluate_features(states, polynomial_terms)
         norms = np.linalg.norm(design, axis=0)
@@ -145,6 +179,16 @@ def search_equation_candidates(
             )
             search_id = f"d{degree}-m{round_index}"
             parent = previous_by_degree.get(degree)
+            coefficient_dimensions: tuple[tuple[str, ...], ...] = ()
+            if state_dimensions is not None:
+                coefficient_dimensions = tuple(
+                    tuple(str(value) for value in (
+                        (state_dimensions[output_name] / time_dimension)
+                        / term_dimension(term)
+                    ).exponents)
+                    for output_name in state_names
+                    for term in active_terms
+                )
             candidates.append(EquationCandidate(
                 search_id=search_id,
                 parent_search_id=parent,
@@ -154,6 +198,7 @@ def search_equation_candidates(
                 terms=active_terms,
                 coefficients=compact_coefficients,
                 training_rmse=rmse,
+                coefficient_dimensions=coefficient_dimensions,
             ))
             previous_by_degree[degree] = search_id
     return tuple(candidates)
