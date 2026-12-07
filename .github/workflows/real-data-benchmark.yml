@@ -23,16 +23,20 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install package
-        run: python -m pip install -e .
+      - name: Install package and test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Run automated tests
+        run: pytest
+      - name: Run Ruff
+        run: ruff check src tests scripts
       - name: Download and validate official UCI dataset
         run: python scripts/fetch_airfoil_dataset.py
-      - name: Run repeated grouped-holdout benchmark
+      - name: Compare three models on identical grouped holdouts
         run: python scripts/benchmark_airfoil_real_data.py --repeats 10 --output artifacts/real-data/airfoil-self-noise/benchmark-report.json
       - name: Upload data provenance and benchmark report
         uses: actions/upload-artifact@v4
         with:
-          name: aurora-airfoil-real-data-benchmark
+          name: aurora-airfoil-baseline-comparison
           path: artifacts/real-data/airfoil-self-noise/
           if-no-files-found: error
           retention-days: 30
