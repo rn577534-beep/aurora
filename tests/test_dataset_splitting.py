@@ -57,6 +57,8 @@ def test_row_split_keeps_each_subject_group_in_one_partition(tmp_path):
         for group in set(row_groups)
     }
     assert all(len(names) == 1 for names in group_partitions.values())
+    assert len(split.manifest_sha256) == 64
+    assert len(split.data_sha256) == 64
     assert split == split_rows_by_provenance(manifest, csv_path, seed=17)
 
 
@@ -91,6 +93,8 @@ def test_dataset_lineage_split_keeps_connected_studies_together(tmp_path):
         for dataset_id in getattr(split, f"{name}_dataset_ids"):
             membership[dataset_id] = name
     assert membership["dataset-a"] == membership["dataset-b"]
+    assert len(split.dataset_hashes) == 6
+    assert all(len(manifest_hash) == len(csv_hash) == 64 for _, manifest_hash, csv_hash in split.dataset_hashes)
     assert len(membership) == 6
     assert len(set(membership.values())) == 3
 
