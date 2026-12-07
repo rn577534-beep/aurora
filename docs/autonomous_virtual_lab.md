@@ -80,6 +80,25 @@ arbitrary physical regimes. The report preserves each run separately so
 successful and poor recoveries remain visible rather than being hidden by
 the median.
 
+### Competing equation hypotheses
+
+`run_expression_hypothesis_competition` evaluates 2–8 distinct search
+configurations against the same seeded environment and the same train,
+validation, and held-out test trajectories. Configurations vary the maximum
+number of terms per equation and the bounded candidate budget, creating
+competing sparse equation hypotheses with different search capacities.
+
+The winner is selected **only** by validation rollout RMSE. A tie is resolved
+deterministically by fewer selected terms, then by the smaller candidate
+budget. Each contender's held-out test score is reported for transparency,
+but test scores do not affect ranking or winner selection. This preserves the
+test split as a final audit of the validation-selected model.
+
+This is controlled competition among bounded grammar-search settings, not a
+competition among unrestricted scientific theories. It does not yet generate
+new observables or laboratory protocols. A lower error means better
+prediction of this virtual simulator, not a truer explanation of nature.
+
 ## Trajectory-cluster bootstrap and structure stability
 
 The expression-tree report supports a trajectory-level bootstrap. Instead of
