@@ -858,7 +858,9 @@ def evaluate_model_transfer(
         raise ValueError("target_seed must be an integer")
     if not isinstance(trajectories, int) or isinstance(trajectories, bool) or not 2 <= trajectories <= 64:
         raise ValueError("trajectories must be an integer from 2 through 64")
-    target = _system(target_environment, seed=target_seed)
+    target = target_system or _system(target_environment, seed=target_seed)
+    if not isinstance(target, VirtualSystem):
+        raise TypeError("target_system must be a VirtualSystem")
     if target.state_names != source_report.state_names:
         raise ValueError("source and target environments must have identical state schemas")
     terms = tuple(FeatureTerm(kind, indices) for kind, indices in source_report.selected_term_specs)
@@ -1215,6 +1217,7 @@ def analyze_model_failures(
     target_seed: int,
     probe_trajectories: int = 24,
     counterexamples: int = 5,
+    target_system: VirtualSystem | None = None,
 ) -> ModelFailureAnalysisReport:
     """Stress-test a discovered equation on seeded trajectories and find failures.
 
@@ -1365,6 +1368,154 @@ def analyze_model_failures(
             "Failure labels are diagnostic heuristics, not causal explanations of model error.",
             "The target simulator is synthetic; these results do not establish real-world failure modes.",
             "The source model is evaluated without refitting; counterexamples are not used to alter it in this analysis stage.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class DesignedEnvironmentTrial:
+    """One reproducible, automatically parameterized virtual environment."""
+
+    environment_name: str
+    environment_seed: int
+    initial_state_scale: float
+    dynamics_scale: float
+    aggregate_rollout_rmse: float
+    worst_trajectory_rmse: float
+    failure_classification: str
+    per_state_rmse: tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True)
+class EnvironmentDesignReport:
+    """Evaluation of a frozen model across an automatically designed suite."""
+
+    design_seed: int
+    base_environment: str
+    trials: tuple[DesignedEnvironmentTrial, ...]
+    mean_environment_rmse: float
+    worst_environment_rmse: float
+    worst_environment_name: str
+    design_policy: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def evaluate_model_across_designed_environments(
+    source_report: AutonomousTreeDiscoveryReport,
+    *,
+    design_seed: int,
+    base_environment: str = "evolved_generated",
+    environment_count: int = 6,
+    probe_trajectories: int = 8,
+    initial_state_scale_range: tuple[float, float] = (0.6, 1.4),
+    dynamics_scale_range: tuple[float, float] = (0.75, 1.25),
+) -> EnvironmentDesignReport:
+    """Design a seeded suite of perturbed virtual worlds and stress-test a frozen model.
+
+    The design engine samples bounded initial-condition and global dynamics
+    scales, instantiates a fresh allowlisted two-state generated system for
+    each scenario, and evaluates the unchanged source equations in each world.
+    The simulator is used only as the virtual reference oracle; no refitting
+    occurs and no scenario score changes the source model.
+    """
+    if not isinstance(design_seed, int) or isinstance(design_seed, bool):
+        raise ValueError("design_seed must be an integer")
+    if base_environment != "evolved_generated":
+        raise ValueError("designed environment suite currently supports evolved_generated only")
+    if (
+        not isinstance(environment_count, int) or isinstance(environment_count, bool)
+        or not 2 <= environment_count <= 16
+    ):
+        raise ValueError("environment_count must be from 2 through 16")
+    if (
+        not isinstance(probe_trajectories, int) or isinstance(probe_trajectories, bool)
+        or not 2 <= probe_trajectories <= 128
+    ):
+        raise ValueError("probe_trajectories must be from 2 through 128")
+
+    def validate_range(name: str, values: tuple[float, float]) -> tuple[float, float]:
+        if (
+            not isinstance(values, tuple) or len(values) != 2
+            or not all(np.isfinite(value) for value in values)
+            or values[0] <= 0 or values[1] < values[0]
+            or values[1] / values[0] > 10
+        ):
+            raise ValueError(f"{name} must be a positive increasing pair with ratio <= 10")
+        return float(values[0]), float(values[1])
+
+    initial_low, initial_high = validate_range(
+        "initial_state_scale_range", initial_state_scale_range
+    )
+    dynamics_low, dynamics_high = validate_range(
+        "dynamics_scale_range", dynamics_scale_range
+    )
+    if source_report.state_names != ("x", "y"):
+        raise ValueError("source model must have the two-state (x, y) schema")
+
+    rng = np.random.default_rng(np.random.SeedSequence([design_seed, 99173]))
+    trials: list[DesignedEnvironmentTrial] = []
+    for index in range(environment_count):
+        environment_seed = int(
+            np.random.SeedSequence([design_seed, index, 44017]).generate_state(1)[0]
+        )
+        initial_scale = float(rng.uniform(initial_low, initial_high))
+        dynamics_scale = float(rng.uniform(dynamics_low, dynamics_high))
+        base = _generate_virtual_system(environment_seed)
+        system = VirtualSystem(
+            name=f"designed_evolved_generated_{environment_seed}",
+            state_names=base.state_names,
+            parameters={
+                **base.parameters,
+                "design_seed": float(design_seed),
+                "initial_state_scale": initial_scale,
+                "dynamics_scale": dynamics_scale,
+            },
+            rhs=lambda state, rhs=base.rhs, scale=dynamics_scale: scale * rhs(state),
+            initial_condition=lambda generator, initial=base.initial_condition, scale=initial_scale: (
+                scale * initial(generator)
+            ),
+        )
+        failure = analyze_model_failures(
+            source_report,
+            system.name,
+            target_seed=environment_seed,
+            probe_trajectories=probe_trajectories,
+            counterexamples=min(5, probe_trajectories),
+            target_system=system,
+        )
+        trials.append(DesignedEnvironmentTrial(
+            environment_name=system.name,
+            environment_seed=environment_seed,
+            initial_state_scale=initial_scale,
+            dynamics_scale=dynamics_scale,
+            aggregate_rollout_rmse=failure.aggregate_rollout_rmse,
+            worst_trajectory_rmse=failure.worst_trajectory_rmse,
+            failure_classification=failure.failure_classification,
+            per_state_rmse=failure.per_state_rmse,
+        ))
+
+    ordered = sorted(trials, key=lambda item: item.aggregate_rollout_rmse, reverse=True)
+    scores = np.asarray([item.aggregate_rollout_rmse for item in trials], dtype=float)
+    return EnvironmentDesignReport(
+        design_seed=design_seed,
+        base_environment=base_environment,
+        trials=tuple(trials),
+        mean_environment_rmse=float(np.mean(scores)),
+        worst_environment_rmse=float(ordered[0].aggregate_rollout_rmse),
+        worst_environment_name=ordered[0].environment_name,
+        design_policy=(
+            "Each environment receives an independent generated-system seed and "
+            "bounded initial-state/dynamics scales. The frozen source model is "
+            "evaluated on all scenarios; no score is used for refitting or selection."
+        ),
+        limitations=(
+            "Environment design currently varies only two bounded controls around the allowlisted two-state generator.",
+            "The virtual simulator is the reference oracle; these tests do not establish real-world robustness.",
+            "The sampled suite is a finite stress test, not exhaustive coverage of the environment space.",
+            "Dynamics scaling changes the global time scale and is not a physically calibrated parameter intervention.",
         ),
     )
 
