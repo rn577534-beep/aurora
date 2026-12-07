@@ -119,8 +119,8 @@ def _validated_model_payload(model: FrozenLinearModel) -> dict[str, object]:
         or not isinstance(model.schema_version, int)
         or model.schema_version != 1
         or not model.feature_quantities
-        or len(set(model.feature_quantities)) != len(model.feature_quantities)
         or any(not isinstance(item, str) or not item for item in model.feature_quantities)
+        or len(set(model.feature_quantities)) != len(model.feature_quantities)
         or not isinstance(model.target_quantity, str)
         or not model.target_quantity
         or len(model.feature_quantities) != len(model.coefficients)
@@ -489,7 +489,7 @@ class FrozenSymbolicModel:
             return {
                 "op": node.op,
                 "index": node.index,
-                "value": node.value,
+                "value": None if node.value is None else float(node.value),
                 "children": [encode(child) for child in node.children],
             }
 
@@ -511,7 +511,7 @@ def _expression_payload(node: object) -> dict[str, object]:
     return {
         "op": node.op,
         "index": node.index,
-        "value": node.value,
+        "value": None if node.value is None else float(node.value),
         "children": [_expression_payload(child) for child in node.children],
     }
 
