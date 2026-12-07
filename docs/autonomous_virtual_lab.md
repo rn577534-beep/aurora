@@ -120,3 +120,28 @@ and provenance review remain separate requirements.
 
 The virtual environment is an allowlist, not an arbitrary Python execution
 sandbox. A per-run integration-step budget limits computational work.
+
+
+## Bounded symbolic expression-tree module
+
+The experimental `aurora.discovery.expression_tree` module adds a second,
+tree-shaped representation alongside the existing feature-vector search.
+It builds deterministic trees from variables, pairwise products, and
+allowlisted unary functions. Every tree is bounded by depth and node count;
+evaluation dispatches only on fixed operations and never executes generated
+source code.
+
+`search_expression_trees` wraps each feature tree in an affine expression
+and fits its intercept and scale using a bounded deterministic coordinate
+search initialized by least squares. The returned training RMSE is a fitting
+diagnostic only. A caller must use separate validation observations for
+candidate selection and a final untouched test set for reporting.
+
+The module also infers SI dimensions recursively: addition requires equal
+dimensions, multiplication composes dimensions, and trigonometric/hyperbolic
+and exponential transforms require dimensionless arguments. This module is
+currently an experimental discovery primitive; the main autonomous virtual
+lab still selects its integrated candidates using the existing feature-grammar
+and rollout-evaluation path. The expression-tree primitive is not yet an
+end-to-end replacement for that loop, and its coordinate search does not
+guarantee a global optimum.
