@@ -57,7 +57,7 @@
 - [x] 2D source-free plane-wave propagation check against analytic translation (numerical tolerance test)
 - [x] 2D source-free PEC cross-time Yee modified-energy conservation diagnostic and regression test
 - [x] 2D Gaussian plane-wave grid-refinement convergence regression test (three resolutions)
-- [x] Normal-incidence Gaussian-pulse regression: Mur-1 returned peak is lower than PEC under identical conditions (relative comparison only; not calibrated reflection coefficient)\n- [ ] Quantified Mur reflection coefficient versus frequency, incidence angle, and grid refinement
+- [x] Normally incident Gaussian-pulse regression: Mur-1 returned peak is lower than PEC under identical conditions (relative comparison only; not calibrated reflection coefficient)\n- [ ] Quantified Mur reflection coefficient versus frequency, incidence angle, and grid refinement
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [x] Explicit SI unit declarations in solver manifests
 - [x] Explicit conversion/normalization for registered SI and derived units
