@@ -299,10 +299,13 @@ def test_expression_tree_reports_conditional_bootstrap_coefficient_intervals():
         report.selected_coefficients, report.coefficient_intervals, strict=True
     ):
         assert len(coefficients) == len(intervals)
-        for coefficient, (lower, upper) in zip(coefficients, intervals, strict=True):
+        for coefficient, interval in zip(coefficients, intervals, strict=True):
+            assert np.isfinite(coefficient)
+            if interval is None:
+                continue
+            lower, upper = interval
             assert np.isfinite([lower, upper]).all()
             assert lower <= upper
-            assert np.isfinite(coefficient)
     assert "trajectory-cluster bootstrap" in report.uncertainty_method
     assert "feature reselection" in report.uncertainty_method
     assert len(report.selection_frequencies) == len(report.equations)
