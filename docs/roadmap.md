@@ -22,8 +22,10 @@
 - [x] Conditional percentile bootstrap intervals for fixed linear designs
 - [x] First reproducible real-data predictive baseline executed on UCI Airfoil Self-Noise (10 grouped holdouts; not scientific-law validation)
 - [x] Same-split Airfoil comparison executed: training-mean, standardized linear least squares, and sparse polynomial (10 grouped repeats; predictive-only)
+- [x] Second real dataset acquired and benchmarked: UCI Concrete Compressive Strength (10 ingredient-recipe grouped holdouts; predictive-only)
 - [ ] Calibration across multiple independently sourced experimental datasets and domain-specific physical baselines
 - [x] UCI Airfoil Self-Noise source/license metadata, parser, SHA-256 acquisition pipeline, and grouped-holdout benchmark script (executed successfully in GitHub Actions; benchmark report archived)
+- [x] UCI Concrete Compressive Strength workbook parser, optional XLS reader, SHA-256 acquisition pipeline, and recipe-group benchmark (executed successfully in GitHub Actions; combined report archived)
 - [ ] Feature-selection/model-form uncertainty and coverage calibration
 - [ ] Literature-based duplicate/novelty review workflow
 
@@ -49,6 +51,7 @@
 - [x] Source-free modified-energy conservation check for the leapfrog Yee update
 - [x] Analytical group-velocity diagnostic and grid-refinement tests
 - [x] Initial 2D TMz Yee-grid FDTD solver foundation (homogeneous, lossless, PEC)
+- [x] Corrected leapfrog Ez update to retain the previous electric field at each time step
 - [x] Optional first-order Mur-1 absorbing edges and source-free initial-field support (approximate; not PML)
 - [x] 2D source-free plane-wave propagation check against analytic translation (numerical tolerance test)
 - [ ] Quantified Mur reflection error versus incidence angle/frequency and grid refinement
