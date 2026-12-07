@@ -494,3 +494,33 @@ exist. A real frozen-model benchmark still needs compatible independent
 measurements, group/provenance overlap checks, a model adapter, and evaluation
 without target refitting. The current Airfoil and Concrete datasets remain
 incompatible and must not be compared as one physical task.
+
+
+## Frozen cross-dataset evaluation (linear baseline)
+
+AURORA now has an executable first end-to-end evaluator that fits a small,
+interpretable linear baseline on a source dataset and evaluates the frozen
+coefficients on a compatible target dataset. It verifies both manifests and
+CSV hashes, applies the compatibility gate, aligns feature columns by semantic
+quantity, converts target features **and target labels** into source units,
+and never fits or tunes on target observations.
+
+Run it with:
+
+```bash
+python scripts/run_frozen_cross_dataset.py \\
+  --source-manifest artifacts/source.provenance.json \\
+  --source-csv artifacts/source.csv \\
+  --target-manifest artifacts/target.provenance.json \\
+  --target-csv artifacts/target.csv \\
+  --output artifacts/frozen-cross-dataset-report.json
+```
+
+The JSON report records source/target IDs and hashes, frozen coefficients,
+row counts, RMSE, MAE, R² (when defined), and residual statistics. This is a
+baseline evaluator, not yet an adapter for AURORA's evolved symbolic equation
+objects. The repository's current Airfoil and Concrete datasets are not
+compatible, so this command must not be run across them as if they measured
+the same physical task. A successful synthetic regression test validates
+software behavior only; a real scientific generalization result requires
+independently collected, semantically compatible measurements.
