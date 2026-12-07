@@ -1,0 +1,38 @@
+name: real-data-benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/aurora/datasets/**"
+      - "scripts/fetch_airfoil_dataset.py"
+      - "scripts/benchmark_airfoil_real_data.py"
+      - ".github/workflows/real-data-benchmark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  airfoil-real-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install package
+        run: python -m pip install -e .
+      - name: Download and validate official UCI dataset
+        run: python scripts/fetch_airfoil_dataset.py
+      - name: Run repeated grouped-holdout benchmark
+        run: python scripts/benchmark_airfoil_real_data.py --repeats 10 --output artifacts/real-data/airfoil-self-noise/benchmark-report.json
+      - name: Upload data provenance and benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurora-airfoil-real-data-benchmark
+          path: artifacts/real-data/airfoil-self-noise/
+          if-no-files-found: error
+          retention-days: 30
