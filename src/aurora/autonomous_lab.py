@@ -155,9 +155,27 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
                 rng.uniform(-1.0, 1.0), rng.uniform(-0.9, 0.9)
             ]),
         )
+    if name == "coupled_nonlinear_shifted":
+        return VirtualSystem(
+            name=name,
+            state_names=("x", "y"),
+            parameters={
+                "x_damping": 0.43,
+                "y_damping": 0.22,
+                "x_coupling": 0.08,
+                "y_coupling": 0.14,
+            },
+            rhs=lambda state: np.array([
+                -0.43 * state[0] + 0.08 * np.tanh(state[0] * state[1]),
+                -0.22 * state[1] + 0.14 * np.sin(state[0] * state[1]),
+            ], dtype=float),
+            initial_condition=lambda rng: np.array([
+                rng.uniform(-1.0, 1.0), rng.uniform(-0.9, 0.9)
+            ]),
+        )
     raise ValueError(
         "unknown virtual environment; choose generated, exponential_decay, "
-        "logistic_growth, damped_oscillator, sinusoidal_dynamics, or coupled_nonlinear"
+        "logistic_growth, damped_oscillator, sinusoidal_dynamics, coupled_nonlinear, or coupled_nonlinear_shifted"
     )
 
 
@@ -815,6 +833,8 @@ class AutonomousTreeDiscoveryReport:
     validation_rollout_rmse: float
     final_test_rollout_rmse: float
     candidate_features_per_equation: tuple[int, ...]
+    selected_features: tuple[tuple[object, ...], ...]
+    selected_coefficients: tuple[tuple[float, ...], ...]
     feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     coefficient_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     si_constraints_applied: bool
@@ -949,6 +969,8 @@ def run_expression_tree_virtual_discovery(
         validation_rollout_rmse=validation_rollout_rmse,
         final_test_rollout_rmse=test_rollout_rmse,
         candidate_features_per_equation=tuple(fit.candidate_count for fit in fits),
+        selected_features=tuple(tuple(fit.features) for fit in fits),
+        selected_coefficients=tuple(tuple(float(value) for value in fit.coefficients) for fit in fits),
         feature_dimensions=(
             tuple(
                 tuple(
@@ -981,4 +1003,80 @@ def run_expression_tree_virtual_discovery(
             *(() if ordered_state_dimensions is not None else ("SI dimensions were not supplied; nonlinear dimensional constraints were not applied.",)),
             "Greedy basis selection can miss interactions and is not guaranteed to find a global optimum.",
         ),
+    )
+
+
+@dataclass(frozen=True)
+class ExpressionTreeTransferReport:
+    source_environment: str
+    target_environment: str
+    source_seed: int
+    target_seed: int
+    trajectories_evaluated: int
+    rollout_rmse: float
+    transferred_without_refitting: bool
+    target_parameters: tuple[tuple[str, float], ...]
+
+
+def evaluate_expression_tree_transfer(
+    source_report: AutonomousTreeDiscoveryReport,
+    target_environment: str = "coupled_nonlinear_shifted",
+    *,
+    target_seed: int,
+    trajectories: int = 6,
+) -> ExpressionTreeTransferReport:
+    """Apply the exact selected symbolic equations to another virtual regime.
+
+    No coefficients or structures are changed. This deliberately exposes
+    generalization failure under parameter shift rather than hiding it with
+    target-domain refitting.
+    """
+    if not isinstance(target_seed, int) or isinstance(target_seed, bool):
+        raise ValueError("target_seed must be an integer")
+    if not isinstance(trajectories, int) or isinstance(trajectories, bool) or not 2 <= trajectories <= 64:
+        raise ValueError("trajectories must be an integer from 2 through 64")
+    target = _system(target_environment, seed=target_seed)
+    if target.state_names != source_report.state_names:
+        raise ValueError("source and target environments must have identical state schemas")
+    if len(source_report.selected_features) != len(target.state_names):
+        raise ValueError("source report does not contain a complete symbolic vector field")
+    if len(source_report.selected_coefficients) != len(target.state_names):
+        raise ValueError("source report does not contain a complete coefficient vector")
+
+    def transferred_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
+        row = state.reshape(1, -1)
+        outputs = []
+        for features, coefficients in zip(
+            source_report.selected_features,
+            source_report.selected_coefficients,
+            strict=True,
+        ):
+            if len(features) != len(coefficients):
+                raise ValueError("source equation feature/coefficient lengths differ")
+            outputs.append(sum(
+                coefficient * float(evaluate_expression(feature, row)[0])
+                for feature, coefficient in zip(features, coefficients, strict=True)
+            ))
+        return np.asarray(outputs, dtype=float)
+
+    rng = np.random.default_rng(target_seed)
+    initials = tuple(target.initial_condition(rng) for _ in range(trajectories))
+    score = _rollout_rmse(
+        transferred_rhs,
+        target,
+        initials,
+        dt=source_report.integration_step,
+        steps=source_report.integration_steps,
+    )
+    return ExpressionTreeTransferReport(
+        source_environment=source_report.environment,
+        target_environment=target.name,
+        source_seed=source_report.seed,
+        target_seed=target_seed,
+        trajectories_evaluated=trajectories,
+        rollout_rmse=score,
+        transferred_without_refitting=True,
+        target_parameters=tuple(sorted(
+            (key, float(value)) for key, value in target.parameters.items()
+        )),
     )
