@@ -241,3 +241,25 @@ A scientific claim should therefore progress through distinct gates:
 synthetic recovery, leakage-safe predictive validation, independent external
 dataset replication, dimension/constraint checks, and finally a preregistered
 physical experiment with calibrated uncertainty and provenance.
+
+
+### Iterative failure-guided hypothesis refinement
+
+`run_iterative_hypothesis_refinement` closes a bounded propose-test-promote
+loop around the targeted mutation engine. Each round starts from the current
+incumbent, diagnoses its errors, creates a targeted child equation, fits the
+child on fresh train/validation/test splits, and then compares frozen parent
+and child on a separate round-specific virtual audit seed. A child is promoted
+only when its audit RMSE is lower; otherwise the incumbent is retained.
+
+After all rounds, a new final audit seed compares the original model with the
+selected model. This final audit is not used for promotion, so it provides a
+post-loop check rather than another selection signal. The loop is bounded to
+1–3 rounds, two-state systems, and the existing candidate/trajectory budgets.
+
+The round audits are sequential and adaptive because later proposals depend
+on earlier promotion decisions. They are therefore engineering gates within
+the synthetic generator, not independent scientific replication. The final
+audit is also synthetic. The engine still searches a finite allowlisted AST
+grammar and cannot yet invent arbitrary physical variables, operator
+families, measurement instruments, or laboratory protocols.
