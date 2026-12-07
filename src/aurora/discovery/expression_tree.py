@@ -339,6 +339,8 @@ class ExpressionBasisFit:
     training_rmse: float
     validation_rmse: float
     candidate_count: int
+    feature_dimensions: tuple[Dimension, ...] | None = None
+    coefficient_dimensions: tuple[Dimension, ...] | None = None
 
 
 def discover_expression_basis(
@@ -351,6 +353,8 @@ def discover_expression_basis(
     max_depth: int = 3,
     max_nodes: int = 4,
     max_candidates: int = 96,
+    state_dimensions: tuple[Dimension, ...] | None = None,
+    target_dimension: Dimension | None = None,
 ) -> ExpressionBasisFit:
     """Discover a sparse sum of expression trees using train/validation only.
 
@@ -371,6 +375,11 @@ def discover_expression_basis(
     ):
         raise ValueError("training and validation arrays must be finite and schema-aligned")
 
+    if (state_dimensions is None) != (target_dimension is None):
+        raise ValueError("state_dimensions and target_dimension must be supplied together")
+    if state_dimensions is not None and len(state_dimensions) != train_states.shape[1]:
+        raise ValueError("state_dimensions must match the state-column count")
+
     trees = list(generate_expression_trees(
         train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
     ))
@@ -378,7 +387,21 @@ def discover_expression_basis(
     unique: dict[str, Expression] = {}
     for tree in trees:
         unique.setdefault(tree.canonical(), tree)
-    trees = list(unique.values())[:max_candidates]
+    trees = list(unique.values())
+    feature_dimensions: dict[str, Dimension] = {}
+    if state_dimensions is not None:
+        dimensionally_valid = []
+        for tree in trees:
+            try:
+                inferred = infer_expression_dimension(tree, state_dimensions)
+            except ValueError:
+                continue
+            dimensionally_valid.append(tree)
+            feature_dimensions[tree.canonical()] = inferred
+        trees = dimensionally_valid
+    trees = trees[:max_candidates]
+    if not trees:
+        raise ValueError("SI constraints rejected every expression-tree feature")
 
     train_matrix = np.column_stack([
         evaluate_expression(tree, train_states) for tree in trees
@@ -431,4 +454,15 @@ def discover_expression_basis(
         training_rmse=best[1],
         validation_rmse=best[0],
         candidate_count=len(trees),
+        feature_dimensions=(
+            tuple(feature_dimensions[tree.canonical()] for tree in (trees[index] for index in best[2]))
+            if state_dimensions is not None else None
+        ),
+        coefficient_dimensions=(
+            tuple(
+                target_dimension / feature_dimensions[trees[index].canonical()]
+                for index in best[2]
+            )
+            if target_dimension is not None else None
+        ),
     )
