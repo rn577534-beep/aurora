@@ -7,7 +7,8 @@ from aurora.datasets.lineage import build_dataset_lineage_graph
 
 
 def _write_pair(root, dataset_id, *, upstream=(), collection=None, study=None, batch=None):
-    data = f"time_s,value_m\n0,{len(dataset_id)}\n1,{len(dataset_id) + 1}\n".encode()
+    value = sum(ord(character) for character in dataset_id)
+    data = f"time_s,value_m\\n0,{value}\\n1,{value + 1}\\n".encode()
     csv_path = root / f"{dataset_id}.csv"
     csv_path.write_bytes(data)
     payload = {
@@ -38,6 +39,7 @@ def test_lineage_graph_links_common_upstream_and_shared_study_without_row_overla
     _write_pair(tmp_path, "derived-a", upstream=("archive-record-42",), study="study-9")
     _write_pair(tmp_path, "derived-b", upstream=("archive-record-42",), study="study-9")
 
+    assert (tmp_path / "derived-a.csv").read_bytes() != (tmp_path / "derived-b.csv").read_bytes()
     graph = build_dataset_lineage_graph(tmp_path)
     edges = {(edge.source, edge.target, edge.relationship) for edge in graph.edges}
 
