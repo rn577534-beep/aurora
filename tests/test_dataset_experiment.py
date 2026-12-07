@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 
-import numpy as np
 import pytest
 
 from aurora.datasets.experiment import run_provenance_linear_experiment
@@ -12,11 +11,8 @@ from aurora.datasets.experiment import run_provenance_linear_experiment
 def _write_grouped_dataset(root, dataset_id="motion"):
     rows = ["time_s,subject_id,position_m"]
     for subject in range(24):
-        offset = subject * 0.07
         for time_value in (0.0, 1.0, 2.0, 3.0):
-            rows.append(
-                f"{time_value},{subject},{1.5 + 2.25 * time_value + offset}"
-            )
+            rows.append(f"{time_value},{subject},{1.5 + 2.25 * time_value}")
     data = ("\n".join(rows) + "\n").encode()
     csv_path = root / f"{dataset_id}.csv"
     csv_path.write_bytes(data)
