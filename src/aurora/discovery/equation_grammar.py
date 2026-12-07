@@ -1,8 +1,8 @@
-"""Bounded, allowlisted grammar and sparse mutation search for equations.
+"""Bounded, allowlisted grammar and structural mutation search for equations.
 
-The grammar contains polynomial interactions plus sine/cosine terms. It never
-evaluates generated source code: every feature is computed by a fixed NumPy
-operation. Search thresholds act as deterministic sparsity mutations.
+Every feature is evaluated by fixed NumPy operations; generated source code is
+never executed. The grammar combines polynomial interactions with bounded
+dimensionless nonlinear transforms.
 """
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ class FeatureTerm:
     def label(self) -> str:
         if self.kind == "constant":
             return "1"
-        if self.kind in {"sin", "cos"}:
-            return f"{self.kind}(state_{self.indices[0]})"
-        return "*".join(f"state_{index}" for index in self.indices)
+        if self.kind == "polynomial":
+            return "*".join(f"state_{index}" for index in self.indices)
+        return f"{self.kind}(state_{self.indices[0]})"
 
 
 @dataclass(frozen=True)
@@ -43,8 +43,18 @@ class EquationCandidate:
     coefficient_dimensions: tuple[tuple[str, ...], ...] = ()
 
 
-def build_feature_library(state_count: int, max_degree: int) -> tuple[FeatureTerm, ...]:
-    """Build polynomial and trigonometric features from a fixed safe grammar."""
+_NONLINEAR_TRANSFORMS = (
+    "sin", "cos", "tanh", "exp_neg_square", "log1p_square", "rational_saturating"
+)
+
+
+def build_feature_library(
+    state_count: int,
+    max_degree: int,
+    *,
+    include_nonlinear_transforms: bool = True,
+) -> tuple[FeatureTerm, ...]:
+    """Build polynomial and optional bounded nonlinear features."""
     if state_count < 1 or not 1 <= max_degree <= 3:
         raise ValueError("state_count must be positive and max_degree must be 1..3")
     terms: list[FeatureTerm] = [FeatureTerm("constant", ())]
@@ -53,30 +63,50 @@ def build_feature_library(state_count: int, max_degree: int) -> tuple[FeatureTer
             FeatureTerm("polynomial", tuple(indices))
             for indices in combinations_with_replacement(range(state_count), degree)
         )
-    for index in range(state_count):
-        terms.append(FeatureTerm("sin", (index,)))
-        terms.append(FeatureTerm("cos", (index,)))
+    if include_nonlinear_transforms:
+        terms.extend(
+            FeatureTerm(kind, (index,))
+            for index in range(state_count)
+            for kind in _NONLINEAR_TRANSFORMS
+        )
     return tuple(terms)
 
 
 def evaluate_features(
     states: NDArray[np.float64], terms: Sequence[FeatureTerm]
 ) -> NDArray[np.float64]:
-    """Evaluate only the allowlisted constant, polynomial, sine, and cosine terms."""
+    """Evaluate only fixed, allowlisted mathematical feature operations."""
+    if states.ndim != 2 or not np.isfinite(states).all():
+        raise ValueError("states must be a finite two-dimensional array")
     columns: list[NDArray[np.float64]] = []
     for term in terms:
         if term.kind == "constant":
             column = np.ones(states.shape[0], dtype=float)
         elif term.kind == "polynomial":
             column = np.prod(states[:, term.indices], axis=1)
-        elif term.kind == "sin":
-            column = np.sin(states[:, term.indices[0]])
-        elif term.kind == "cos":
-            column = np.cos(states[:, term.indices[0]])
         else:
-            raise ValueError(f"unsupported feature kind: {term.kind}")
+            x = states[:, term.indices[0]]
+            if term.kind == "sin":
+                column = np.sin(x)
+            elif term.kind == "cos":
+                column = np.cos(x)
+            elif term.kind == "tanh":
+                column = np.tanh(x)
+            elif term.kind == "exp_neg_square":
+                column = np.exp(-np.square(x))
+            elif term.kind == "log1p_square":
+                column = np.log1p(np.square(x))
+            elif term.kind == "rational_saturating":
+                column = x / (1.0 + np.square(x))
+            else:
+                raise ValueError(f"unsupported feature kind: {term.kind}")
         columns.append(np.asarray(column, dtype=float))
-    return np.column_stack(columns)
+    if not columns:
+        raise ValueError("at least one feature term is required")
+    result = np.column_stack(columns)
+    if not np.isfinite(result).all():
+        raise FloatingPointError("feature evaluation produced non-finite values")
+    return result
 
 
 def search_equation_candidates(
@@ -89,17 +119,19 @@ def search_equation_candidates(
     max_mutation_rounds: int = 8,
     state_dimensions: dict[str, Dimension] | None = None,
     time_dimension: Dimension | None = None,
+    include_nonlinear_transforms: bool = True,
 ) -> tuple[EquationCandidate, ...]:
-    """Search bounded grammar variants using sequential thresholded least squares.
+    """Search polynomial and nonlinear structures with sparsity mutations.
 
-    Each higher threshold is a deterministic sparsity mutation of the previous
-    candidate at the same polynomial degree. The returned lineage records this
-    search relationship; it is not an evolutionary claim about scientific novelty.
+    Nonlinear transforms are only admitted for dimensionless states. Each
+    threshold creates a deterministic sparse candidate with parent lineage.
     """
     if states.ndim != 2 or derivatives.ndim != 2:
         raise ValueError("states and derivatives must be two-dimensional")
     if states.shape[0] != derivatives.shape[0] or states.shape[1] != len(state_names):
         raise ValueError("state, derivative, and state-name shapes do not match")
+    if derivatives.shape[1] != len(state_names):
+        raise ValueError("one derivative column is required for each state")
     if not np.isfinite(states).all() or not np.isfinite(derivatives).all():
         raise ValueError("search data must be finite")
     if not 1 <= max_degree <= 3:
@@ -108,7 +140,6 @@ def search_equation_candidates(
         raise ValueError("search mutation budget is invalid")
     if any(not np.isfinite(value) or value < 0 or value >= 1 for value in thresholds):
         raise ValueError("thresholds must be finite values in [0, 1)")
-
     if state_dimensions is not None:
         if set(state_dimensions) != set(state_names):
             raise ValueError("state_dimensions must define every state name exactly")
@@ -136,17 +167,17 @@ def search_equation_candidates(
     candidates: list[EquationCandidate] = []
     previous_by_degree: dict[int, str] = {}
     for degree in range(1, max_degree + 1):
-        library = build_feature_library(len(state_names), degree)
-        polynomial_terms = tuple(
-            term for term in library
-            if (term.kind != "polynomial" or len(term.indices) <= degree)
-            and (
-                state_dimensions is None
-                or term.kind in {"constant", "polynomial"}
-                or state_dimensions[state_names[term.indices[0]]] == Dimension.dimensionless()
-            )
+        library = build_feature_library(
+            len(state_names), degree,
+            include_nonlinear_transforms=include_nonlinear_transforms,
         )
-        design = evaluate_features(states, polynomial_terms)
+        allowed_terms = tuple(
+            term for term in library
+            if state_dimensions is None
+            or term.kind in {"constant", "polynomial"}
+            or state_dimensions[state_names[term.indices[0]]] == Dimension.dimensionless()
+        )
+        design = evaluate_features(states, allowed_terms)
         norms = np.linalg.norm(design, axis=0)
         norms[norms == 0.0] = 1.0
         normalized = design / norms[None, :]
@@ -154,7 +185,7 @@ def search_equation_candidates(
         scale = max(float(np.max(np.abs(initial))), 1e-15)
         for round_index, threshold in enumerate(thresholds[:max_mutation_rounds]):
             coefficients = initial.copy()
-            active = np.ones(len(polynomial_terms), dtype=bool)
+            active = np.ones(len(allowed_terms), dtype=bool)
             for _ in range(8):
                 row_strength = np.max(np.abs(coefficients), axis=1)
                 proposed = row_strength >= threshold * scale
@@ -175,7 +206,7 @@ def search_equation_candidates(
             residual = derivatives - compact_design @ compact_coefficients
             rmse = float(np.sqrt(np.mean(residual**2)))
             active_terms = tuple(
-                term for term, keep in zip(polynomial_terms, active, strict=True) if keep
+                term for term, keep in zip(allowed_terms, active, strict=True) if keep
             )
             search_id = f"d{degree}-m{round_index}"
             parent = previous_by_degree.get(degree)
