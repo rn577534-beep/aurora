@@ -682,7 +682,7 @@ AURORA now provides two leakage-resistant split operations in
 aurora.datasets.splitting.
 
 For one CSV, split_rows_by_provenance verifies the manifest and keeps every
-composite value formed from columns marked group or identifier entirely
+shared values in columns marked group or identifier (joined transitively) entirely
 inside one partition. It refuses to split if no such columns are declared, if
 any group key is missing, or if fewer than three distinct groups are available.
 The split is deterministic for a fixed seed and returns zero-based data-row
@@ -728,3 +728,22 @@ lineage remain undetectable. A group-disjoint split is a leakage-control
 measure, not proof of independent experiments, representative sampling, or
 external validity. Keep the split report, seed, manifest hashes, and source
 documentation with each benchmark for reproducibility.
+
+
+Run the dataset-collection split directly against a directory of verified
+manifest/CSV pairs:
+
+~~~bash
+python scripts/split_datasets_by_lineage.py \
+  --root artifacts/real-data \
+  --output artifacts/real-data-split.json \
+  --seed 42
+~~~
+
+The collection splitter also compares row-level group/identifier values across
+files using their semantic quantity names. If two CSV files contain the same
+subject or specimen identifier, their datasets are joined into one indivisible
+lineage component even when their study IDs differ. Within a single CSV,
+sharing any declared group/identifier value joins the corresponding rows
+transitively; a unique record ID therefore does not break apart rows belonging
+to the same subject group.
