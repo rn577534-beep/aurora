@@ -2274,6 +2274,218 @@ def audit_discovered_hamiltonian_structure(
 
 
 @dataclass(frozen=True)
+class CanonicalSymmetryAuditReport:
+    """Numerical search for polynomial canonical generators commuting with a 2D flow."""
+
+    environment: str
+    discovery_seed: int
+    audit_seed: int
+    generator_degree: int
+    discovery_points: int
+    audit_points: int
+    generator_feature_count: int
+    numerical_rank: int
+    symmetry_nullity: int
+    relative_singular_values: tuple[float, ...]
+    generator_coefficients: tuple[tuple[float, ...], ...]
+    audit_relative_commutator: tuple[float, ...]
+    audit_relative_conservation_rate: tuple[float, ...]
+    audit_mean_absolute_divergence: float
+    symmetry_supported: tuple[bool, ...]
+    noether_link_supported: tuple[bool, ...]
+    interpretation: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def analyze_canonical_symmetry_space(
+    report: AutonomousDiscoveryReport,
+    *,
+    discovery_seed: int = 941,
+    audit_seed: int = 942,
+    discovery_points: int = 768,
+    audit_points: int = 768,
+    generator_degree: int = 4,
+    relative_rank_tolerance: float = 1e-6,
+    symmetry_tolerance: float = 0.05,
+    conservation_tolerance: float = 0.05,
+    divergence_tolerance: float = 0.05,
+) -> CanonicalSymmetryAuditReport:
+    """Search polynomial canonical generators G whose vector fields commute with f.
+
+    For each polynomial G(q,p), its canonical infinitesimal generator is
+    X_G=(dG/dp, -dG/dq). The Lie-bracket condition [f, X_G]=0 is fit on
+    discovery probes and checked on independent audit probes. A Noether-style
+    link is reported only when the candidate also approximately conserves G
+    and the frozen two-state flow is approximately divergence-free.
+    """
+    if not isinstance(report, AutonomousDiscoveryReport):
+        raise TypeError("report must be an AutonomousDiscoveryReport")
+    if any(not isinstance(value, int) or isinstance(value, bool)
+           for value in (discovery_seed, audit_seed)):
+        raise ValueError("discovery_seed and audit_seed must be integers")
+    if discovery_seed == audit_seed:
+        raise ValueError("discovery_seed and audit_seed must differ")
+    for name, value in (("discovery_points", discovery_points), ("audit_points", audit_points)):
+        if not isinstance(value, int) or isinstance(value, bool) or not 64 <= value <= 4096:
+            raise ValueError(f"{name} must be an integer from 64 through 4096")
+    if not isinstance(generator_degree, int) or isinstance(generator_degree, bool) or not 2 <= generator_degree <= 6:
+        raise ValueError("generator_degree must be an integer from 2 through 6")
+    if (not np.isfinite(relative_rank_tolerance)
+            or not 1e-12 <= relative_rank_tolerance <= 1e-2):
+        raise ValueError("relative_rank_tolerance must be finite and in [1e-12, 1e-2]")
+    for name, value in (
+        ("symmetry_tolerance", symmetry_tolerance),
+        ("conservation_tolerance", conservation_tolerance),
+        ("divergence_tolerance", divergence_tolerance),
+    ):
+        if not np.isfinite(value) or not 0 < value <= 1:
+            raise ValueError(f"{name} must be finite and in (0, 1]")
+    if len(report.state_names) != 2:
+        raise ValueError("canonical symmetry analysis currently requires exactly two states")
+    terms = tuple(FeatureTerm(kind, tuple(indices)) for kind, indices in report.selected_term_specs)
+    coefficients = np.asarray(report.selected_coefficients, dtype=float)
+    if not terms or coefficients.shape != (len(terms), 2) or not np.isfinite(coefficients).all():
+        raise ValueError("report contains invalid selected model coefficients")
+    rhs = _make_rhs(coefficients, terms)
+    exponents = tuple(
+        (a, total - a)
+        for total in range(1, generator_degree + 1)
+        for a in range(total, -1, -1)
+    )
+
+    def generator_fields(states: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        n, m = len(states), len(exponents)
+        fields = np.zeros((n, m, 2), dtype=float)
+        jacobians = np.zeros((n, m, 2, 2), dtype=float)
+        values = np.column_stack([
+            states[:, 0] ** a * states[:, 1] ** b for a, b in exponents
+        ])
+        for k, (a, b) in enumerate(exponents):
+            q, p = states[:, 0], states[:, 1]
+            if b:
+                fields[:, k, 0] = b * q ** a * p ** (b - 1)
+            if a:
+                fields[:, k, 1] = -a * q ** (a - 1) * p ** b
+            if a and b:
+                jacobians[:, k, 0, 0] = a * b * q ** (a - 1) * p ** (b - 1)
+                jacobians[:, k, 1, 1] = -a * b * q ** (a - 1) * p ** (b - 1)
+            if b >= 2:
+                jacobians[:, k, 0, 1] = b * (b - 1) * q ** a * p ** (b - 2)
+            if a >= 2:
+                jacobians[:, k, 1, 0] = -a * (a - 1) * q ** (a - 2) * p ** b
+        return fields, jacobians, values
+
+    def flow_and_jacobian(states: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        flow = np.vstack([rhs(state) for state in states])
+        epsilon = 1e-5
+        jac = np.empty((len(states), 2, 2), dtype=float)
+        for axis in range(2):
+            plus, minus = states.copy(), states.copy()
+            plus[:, axis] += epsilon
+            minus[:, axis] -= epsilon
+            fp = np.vstack([rhs(state) for state in plus])
+            fm = np.vstack([rhs(state) for state in minus])
+            jac[:, :, axis] = (fp - fm) / (2 * epsilon)
+        return flow, jac
+
+    def commutator_design(states: NDArray[np.float64]) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+        fields, field_jacobians, values = generator_fields(states)
+        flow, flow_jacobians = flow_and_jacobian(states)
+        first = np.einsum("nkij,nj->nki", field_jacobians, flow)
+        second = np.einsum("nij,nkj->nki", flow_jacobians, fields)
+        return (first - second).reshape(len(states) * 2, len(exponents)), fields, values, flow
+
+    discovery_rng = np.random.default_rng(np.random.SeedSequence([discovery_seed, 233]))
+    audit_rng = np.random.default_rng(np.random.SeedSequence([audit_seed, 239]))
+    discovery_states = discovery_rng.uniform(-1.0, 1.0, size=(discovery_points, 2))
+    audit_states = audit_rng.uniform(-1.0, 1.0, size=(audit_points, 2))
+    design, _, _, _ = commutator_design(discovery_states)
+    column_scales = np.linalg.norm(design, axis=0)
+    safe_scales = np.maximum(column_scales, 1e-14)
+    normalized_design = design / safe_scales
+    _, singular_values, right_vectors = np.linalg.svd(normalized_design, full_matrices=True)
+    largest = float(singular_values[0]) if len(singular_values) else 0.0
+    threshold = relative_rank_tolerance * max(largest, 1e-15)
+    numerical_rank = int(np.count_nonzero(singular_values > threshold))
+    scaled_null = right_vectors[numerical_rank:, :]
+    null_basis = scaled_null / safe_scales[None, :] if scaled_null.size else scaled_null
+    if null_basis.size:
+        norms = np.linalg.norm(null_basis, axis=1)
+        null_basis = null_basis / np.maximum(norms[:, None], 1e-14)
+        pivots = np.argmax(np.abs(null_basis), axis=1)
+        signs = np.sign(null_basis[np.arange(len(null_basis)), pivots])
+        signs[signs == 0] = 1.0
+        null_basis *= signs[:, None]
+
+    audit_bracket, audit_fields, audit_values, audit_flow = commutator_design(audit_states)
+    _, audit_field_jacobians, _ = generator_fields(audit_states)
+    flow_jacobian_trace = np.trace(flow_and_jacobian(audit_states)[1], axis1=1, axis2=2)
+    mean_divergence = float(np.mean(np.abs(flow_jacobian_trace)))
+    flow_scale = max(float(np.sqrt(np.mean(audit_flow ** 2))), 1e-12)
+    commutator_residuals: list[float] = []
+    conservation_residuals: list[float] = []
+    symmetry_flags: list[bool] = []
+    noether_flags: list[bool] = []
+    for vector in null_basis:
+        bracket = (audit_bracket @ vector).reshape(len(audit_states), 2)
+        field = np.einsum("nkd,k->nd", audit_fields, vector)
+        grad_g = np.column_stack([
+            sum(vector[k] * (
+                exponents[k][0] * audit_states[:, 0] ** (exponents[k][0] - 1) * audit_states[:, 1] ** exponents[k][1]
+                if exponents[k][0] else np.zeros(len(audit_states))
+            ) for k in range(len(exponents))),
+            sum(vector[k] * (
+                exponents[k][1] * audit_states[:, 0] ** exponents[k][0] * audit_states[:, 1] ** (exponents[k][1] - 1)
+                if exponents[k][1] else np.zeros(len(audit_states))
+            ) for k in range(len(exponents))),
+        ])
+        rates = np.sum(grad_g * audit_flow, axis=1)
+        g_values = audit_values @ vector
+        g_scale = max(float(np.std(g_values)), 1e-12)
+        comm_scale = max(
+            float(np.sqrt(np.mean((np.einsum("nkd,k->nd", audit_field_jacobians, vector) * audit_flow[:, :, None]) ** 2))),
+            float(np.sqrt(np.mean((flow_and_jacobian(audit_states)[1] @ field[:, :, None]) ** 2))),
+            1e-12,
+        )
+        comm_score = float(np.sqrt(np.mean(bracket ** 2)) / comm_scale)
+        conservation_score = float(np.sqrt(np.mean(rates ** 2)) / (g_scale * flow_scale))
+        commutator_residuals.append(comm_score)
+        conservation_residuals.append(conservation_score)
+        symmetry_ok = comm_score <= symmetry_tolerance
+        noether_ok = symmetry_ok and conservation_score <= conservation_tolerance and mean_divergence <= divergence_tolerance
+        symmetry_flags.append(symmetry_ok)
+        noether_flags.append(noether_ok)
+
+    return CanonicalSymmetryAuditReport(
+        environment=report.environment,
+        discovery_seed=discovery_seed,
+        audit_seed=audit_seed,
+        generator_degree=generator_degree,
+        discovery_points=discovery_points,
+        audit_points=audit_points,
+        generator_feature_count=len(exponents),
+        numerical_rank=numerical_rank,
+        symmetry_nullity=int(len(null_basis)),
+        relative_singular_values=tuple(float(value / max(largest, 1e-15)) for value in singular_values),
+        generator_coefficients=tuple(tuple(float(value) for value in vector) for vector in null_basis),
+        audit_relative_commutator=tuple(commutator_residuals),
+        audit_relative_conservation_rate=tuple(conservation_residuals),
+        audit_mean_absolute_divergence=mean_divergence,
+        symmetry_supported=tuple(symmetry_flags),
+        noether_link_supported=tuple(noether_flags),
+        interpretation=(
+            "Candidate generators are polynomial scalar functions G(q,p); their canonical vector fields are (dG/dp, -dG/dq).",
+            "The search solves the infinitesimal commutator condition [f, X_G]=0 on discovery probes and freezes coefficients before independent audit.",
+            "A Noether-style link is flagged only when the commutator, conservation-rate, and divergence diagnostics all pass; this is a numerical structural consistency check, not a proof of a global theorem.",
+            "The candidate family is finite and polynomial, and finite differences, rank thresholds, probe regions, and approximate learned dynamics can affect the result.",
+            "The result concerns the frozen discovered vector field and synthetic numerical probes, not experimental measurements or arbitrary continuous symmetries.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class PolynomialInvariantSpaceReport:
     """Rank and independence diagnostics for a bounded polynomial first-integral space."""
 
