@@ -50,3 +50,24 @@ def test_virtual_lab_enforces_step_budget():
             "exponential_decay", duration=10, dt=0.001,
             training_trajectories=12, validation_trajectories=8, test_trajectories=8,
         )
+
+
+def test_virtual_lab_can_train_from_noisy_measurements():
+    report = run_autonomous_discovery(
+        "exponential_decay", seed=23, measurement_noise_std=0.005
+    )
+    assert report.measurement_noise_std == 0.005
+    assert report.derivative_estimation == "local polynomial least squares"
+    assert np.isfinite(report.final_test_rollout_rmse)
+
+
+def test_virtual_lab_reports_si_dimension_validation():
+    from aurora.constraints.dimensions import Dimension
+
+    report = run_autonomous_discovery(
+        "exponential_decay",
+        seed=29,
+        state_dimensions={"x": Dimension.base("length")},
+    )
+    assert report.si_dimension_check.startswith("enabled")
+    assert all(trial.coefficient_dimensions for trial in report.candidate_trials)
