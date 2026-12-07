@@ -14,6 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
+_ALLOWED_ROLES = {"feature", "target", "time", "group", "identifier", "metadata", "unknown"}
+
 
 @dataclass(frozen=True)
 class DatasetIntegrityReport:
@@ -85,6 +87,28 @@ def _read_manifest(path: Path) -> dict[str, object]:
         or any(not isinstance(unit, str) or not unit for unit in units)
     ):
         raise ValueError("manifest column_units must match column_names")
+
+    # Optional semantic metadata is additive: older manifests remain verifiable.
+    roles = payload.get("column_roles")
+    quantities = payload.get("column_quantities")
+    if roles is not None:
+        if (
+            not isinstance(roles, list) or len(roles) != len(names)
+            or any(not isinstance(role, str) or role not in _ALLOWED_ROLES for role in roles)
+        ):
+            raise ValueError("manifest column_roles must match column_names and use supported roles")
+    if quantities is not None:
+        if (
+            not isinstance(quantities, list) or len(quantities) != len(names)
+            or any(not isinstance(quantity, str) or not quantity.strip() for quantity in quantities)
+        ):
+            raise ValueError("manifest column_quantities must match column_names with non-empty names")
+    for key in ("phenomenon", "experimental_unit", "measurement_method"):
+        if key in payload and (
+            not isinstance(payload[key], str) or not payload[key].strip()
+        ):
+            raise ValueError(f"manifest field {key!r} must be a non-empty string")
+
     for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
         if key in payload and not _is_sha256(payload[key]):
             raise ValueError(f"manifest {key} must be a 64-character hexadecimal digest")
