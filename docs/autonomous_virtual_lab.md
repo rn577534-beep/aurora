@@ -102,6 +102,29 @@ initial-condition distribution, not discovered from real experiments. Error
 labels are heuristics rather than causal explanations, and a clean probe does
 not prove general validity.
 
+### Failure-driven targeted equation evolution
+
+`run_failure_driven_evolution` connects failure diagnostics to a bounded
+structural search. It first probes a frozen parent model in a seeded virtual
+environment, identifies the state equation associated with the largest
+observed error, and applies deterministic allowlisted AST mutations to that
+equation's selected features. These mutated features are injected as priority
+candidates into the expression-basis search; ordinary grammar candidates
+remain available as competitors.
+
+The child model is fitted on newly generated training trajectories and its
+basis size is selected only on newly generated validation trajectories. The
+child's own test trajectories remain untouched. A separate audit seed then
+evaluates the frozen parent and child on identical initial conditions; neither
+audit score is used to refit or select the child. The report preserves parent
+and child identifiers, targeted state, mutation rationale, proposed features,
+both audit scores, and whether the child improved on that finite audit.
+
+A child that does not improve is retained as an experimental result, not
+promoted automatically. An audit improvement is conditional on the tested
+virtual distribution and does not establish a physical law or guarantee
+generalization. The grammar remains finite, allowlisted, and resource-bounded.
+
 ### Competing equation hypotheses
 
 `run_expression_hypothesis_competition` evaluates 2–8 distinct search
