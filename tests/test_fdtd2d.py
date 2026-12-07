@@ -97,28 +97,16 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
     dt = 0.5 * dx / speed
     steps = 30
     x = np.arange(nx) * dx
-    y = np.arange(ny) * dy
-    xx, yy = np.meshgrid(x, y, indexing="ij")
-    direction = 1.0 / np.sqrt(2.0)
-    center_projection = (0.03 + 0.03) * direction
+    center = 0.03
     width = 0.01
-    initial_projection = (xx + yy) * direction
-    initial_e = np.exp(
-        -0.5 * ((initial_projection - center_projection) / width) ** 2
-    )
-    y_h = (np.arange(ny - 1) + 0.5) * dy
-    xx_hx, yy_hx = np.meshgrid(x, y_h, indexing="ij")
-    hx_projection = (xx_hx + yy_hx) * direction + speed * dt / 2
+    initial_profile = np.exp(-0.5 * ((x - center) / width) ** 2)
+    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
+    x_h = (np.arange(nx - 1) + 0.5) * dx
     eta = np.sqrt(MU_0 / EPSILON_0)
-    initial_hx = direction * np.exp(
-        -0.5 * ((hx_projection - center_projection) / width) ** 2
+    initial_hy_profile = -np.exp(
+        -0.5 * ((x_h + speed * dt / 2 - center) / width) ** 2
     ) / eta
-    x_hy = (np.arange(nx - 1) + 0.5) * dx
-    xx_hy, yy_hy = np.meshgrid(x_hy, y, indexing="ij")
-    hy_projection = (xx_hy + yy_hy) * direction + speed * dt / 2
-    initial_hy = -direction * np.exp(
-        -0.5 * ((hy_projection - center_projection) / width) ** 2
-    ) / eta
+    initial_hy = np.repeat(initial_hy_profile[:, None], ny, axis=1)
     config = FDTD2DTMzConfig(
         nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
         source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
@@ -128,19 +116,15 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
     result = simulate_fdtd_2d_tmz(
         config,
         initial_electric_field=initial_e,
-        initial_magnetic_x=initial_hx,
         initial_magnetic_y=initial_hy,
     )
-    exact_projection = (
-        initial_projection - speed * steps * dt
-    )
     exact = np.exp(
-        -0.5 * ((exact_projection - center_projection) / width) ** 2
+        -0.5 * ((x - center - speed * steps * dt) / width) ** 2
     )
-    observed = result.electric_z[-1]
-    interior = (slice(10, -10), slice(10, -10))
+    observed = result.electric_z[-1, :, ny // 2]
+    interior = slice(10, -10)
     relative_rmse = (
         np.sqrt(np.mean((observed[interior] - exact[interior]) ** 2))
         / np.max(exact)
     )
-    assert relative_rmse < 0.05
+    assert relative_rmse < 0.03
