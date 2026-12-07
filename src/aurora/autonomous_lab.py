@@ -897,6 +897,7 @@ class AutonomousTreeDiscoveryReport:
     environment: str
     seed: int
     state_names: tuple[str, ...]
+    environment_parameters: dict[str, float | str]
     equations: tuple[str, ...]
     selected_terms: tuple[tuple[str, ...], ...]
     training_derivative_rmse: tuple[float, ...]
@@ -1103,6 +1104,7 @@ def run_expression_tree_virtual_discovery(
         environment=system.name,
         seed=seed,
         state_names=system.state_names,
+        environment_parameters=dict(system.parameters),
         equations=equations,
         selected_terms=tuple(
             tuple(feature.canonical() for feature in fit.features) for fit in fits
