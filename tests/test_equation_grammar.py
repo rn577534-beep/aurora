@@ -114,3 +114,18 @@ def test_si_constraints_exclude_all_nonlinear_transforms_for_dimensioned_states(
         "log1p_square", "rational_saturating",
     }
     assert all(term.kind not in nonlinear for item in candidates for term in item.terms)
+
+
+def test_search_can_recover_a_non_polynomial_tanh_structure():
+    states = np.linspace(-2.0, 2.0, 201).reshape(-1, 1)
+    derivatives = 0.7 * np.tanh(states)
+    candidates = search_equation_candidates(
+        states, derivatives, ("phase",), max_degree=1,
+        thresholds=(1e-8,),
+    )
+    tanh_candidates = [
+        item for item in candidates
+        if any(term.kind == "tanh" for term in item.terms)
+    ]
+    assert tanh_candidates
+    assert min(item.training_rmse for item in tanh_candidates) < 1e-10
