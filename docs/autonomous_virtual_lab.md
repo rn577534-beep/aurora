@@ -57,7 +57,9 @@ includes:
 - **Coefficient interval:** the 2.5th and 97.5th percentiles of coefficients
   from replicates in which that term was selected. This is conditional on
   selection, not an unconditional confidence interval over all possible
-  models.
+  models. If a point-estimate term is never selected in any replicate, its
+  interval is reported as `None`; the point estimate is never substituted
+  for an unestimable interval.
 
 The same validation split is reused to choose basis size in each replicate.
 Consequently, these frequencies are stability diagnostics, not calibrated
