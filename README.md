@@ -39,7 +39,8 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Explicit unit conversion and normalization for supported SI units
 - [x] Cooperative step/time/memory budgeting and cancellation hooks
 - [x] JSON-only allowlisted subprocess worker with timeout and optional POSIX address-space limit (not a hardened sandbox)
-- [x] 2D TMz Yee-grid FDTD solver foundation with 2D CFL condition and PEC boundaries
+- [x] 2D TMz Yee-grid FDTD solver with 2D CFL condition, PEC/Mur-1 boundary options, and source-free initial fields
+- [x] Source-free 2D plane-wave translation check against the analytic profile (automated numerical tolerance test)
 - [x] Reproducible UCI Airfoil Self-Noise data acquisition and grouped-holdout benchmark scripts
 - [x] First independently sourced real-data benchmark executed: UCI Airfoil Self-Noise (10 grouped holdouts; predictive baseline only)
 - [ ] Multi-dataset calibration and comparison with domain-specific baselines
@@ -99,7 +100,7 @@ The worker accepts only JSON configuration and fixed allowlisted task names; it 
 
 ### Two-dimensional TMz electromagnetics
 
-`FDTD2DTMzConfig` and `simulate_fdtd_2d_tmz` implement a 2D TMz Yee-grid baseline with staggered Ez/Hx/Hy fields, a soft Gaussian Ez source, PEC outer walls, and the 2D Courant condition. The model is homogeneous and lossless; it does not yet include absorbing boundaries, material interfaces, conductivity, dispersive materials, TEz mode, or 3D fields. It retains complete field history, so memory grows with time steps and grid area.
+`FDTD2DTMzConfig` and `simulate_fdtd_2d_tmz` implement a 2D TMz Yee-grid baseline with staggered Ez/Hx/Hy fields, a soft Gaussian Ez source, the 2D Courant condition, and caller-supplied source-free initial fields. The default boundary is PEC; `boundary_condition="mur1"` selects approximate first-order Mur absorbing edges. Mur-1 is frequency/angle dependent, its corners use an averaged edge estimate, and it is not a PML or reflection-free. The solver has an automated source-free plane-wave translation check against an analytic Gaussian profile. The model remains homogeneous and lossless; it does not include material interfaces, conductivity, dispersive materials, TEz mode, PML, or 3D fields. It retains complete field history, so memory grows with time steps and grid area.
 
 ### Real experimental dataset pathway
 
