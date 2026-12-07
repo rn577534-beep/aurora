@@ -866,6 +866,18 @@ def run_expression_tree_virtual_discovery(
         raise ValueError("virtual lab resource limit exceeded (250,000 integration steps)")
 
     system = _system(environment, seed=seed)
+    ordered_state_dimensions: tuple[Dimension, ...] | None = None
+    derivative_dimensions: tuple[Dimension, ...] | None = None
+    if state_dimensions is not None:
+        if set(state_dimensions) != set(system.state_names):
+            raise ValueError("state_dimensions must define every state exactly once")
+        if not all(isinstance(value, Dimension) for value in state_dimensions.values()):
+            raise TypeError("state_dimensions values must be Dimension instances")
+        ordered_state_dimensions = tuple(state_dimensions[name] for name in system.state_names)
+        time_dimension = Dimension.base("time")
+        derivative_dimensions = tuple(
+            value / time_dimension for value in ordered_state_dimensions
+        )
     seed_sequence = np.random.SeedSequence(seed)
     train_seed, validation_seed, test_seed = seed_sequence.spawn(3)
     train_states, train_derivatives, _ = _generate_split(
