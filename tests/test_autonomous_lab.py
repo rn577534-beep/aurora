@@ -263,6 +263,7 @@ def test_symbolic_tree_transfer_is_no_refit_under_parameter_shift():
     assert np.isfinite(transfer.rollout_rmse)
     assert transfer.rollout_rmse >= 0
     assert transfer.target_parameters
+    assert transfer.failure_reason is None
 
 
 def test_symbolic_tree_transfer_rejects_different_state_schema():
@@ -278,3 +279,35 @@ def test_symbolic_tree_transfer_rejects_different_state_schema():
         evaluate_expression_tree_transfer(
             source, "exponential_decay", target_seed=314
         )
+
+
+def test_expression_tree_reports_conditional_bootstrap_coefficient_intervals():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    report = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear",
+        seed=411,
+        training_trajectories=10,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_candidates=48,
+        bootstrap_repetitions=60,
+    )
+    assert len(report.coefficient_intervals) == len(report.equations)
+    assert len(report.selected_coefficients) == len(report.coefficient_intervals)
+    for coefficients, intervals in zip(
+        report.selected_coefficients, report.coefficient_intervals, strict=True
+    ):
+        assert len(coefficients) == len(intervals)
+        for coefficient, (lower, upper) in zip(coefficients, intervals, strict=True):
+            assert np.isfinite([lower, upper]).all()
+            assert lower <= upper
+            assert lower <= coefficient <= upper or np.isclose(lower, upper)
+    assert "conditional on selected features" in report.uncertainty_method
+
+
+def test_expression_tree_bootstrap_budget_is_validated():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    with pytest.raises(ValueError, match="bootstrap_repetitions"):
+        run_expression_tree_virtual_discovery(bootstrap_repetitions=10)
