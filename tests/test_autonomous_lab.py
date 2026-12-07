@@ -949,6 +949,27 @@ def test_hamiltonian_structure_audit_recovers_oscillator_invariant():
     assert audit.energy_conserving
     assert audit.hamiltonian_structure_supported
 
+    dissipative = run_autonomous_discovery(
+        "damped_oscillator",
+        seed=3104,
+        duration=1.0,
+        training_trajectories=8,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_degree=2,
+        population_size=6,
+        evolution_generations=0,
+    )
+    negative_control = audit_discovered_hamiltonian_structure(
+        dissipative,
+        discovery_seed=3105,
+        audit_seed=3106,
+        discovery_points=128,
+        audit_points=128,
+    )
+    assert not negative_control.divergence_free
+    assert not negative_control.hamiltonian_structure_supported
+
 
 def test_hamiltonian_audit_rejects_invalid_dimensions_and_budgets():
     from aurora.autonomous_lab import (
