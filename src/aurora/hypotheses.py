@@ -7,7 +7,7 @@ constraints, falsification, and independent replication remain separate axes.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 from numpy.typing import ArrayLike
