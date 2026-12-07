@@ -85,3 +85,12 @@ def test_manifest_verifier_does_not_modify_inputs(tmp_path):
     verify_dataset_manifest(manifest, data)
 
     assert (manifest.read_bytes(), data.read_bytes()) == before
+
+def test_manifest_verifier_detects_ragged_csv_rows(tmp_path):
+    manifest, data = _write_pair(
+        tmp_path, csv_bytes=b"time_s,position_m\n0,1.0\n1\n"
+    )
+    report = verify_dataset_manifest(manifest, data)
+
+    assert not report.verified
+    assert "row_width_matches_header" in report.errors
