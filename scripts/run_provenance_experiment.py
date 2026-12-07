@@ -40,6 +40,9 @@ def main() -> int:
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    if args.model_output:
+        model = frozen_model_from_report(report)
+        save_frozen_linear_model(model, args.model_output)
     print(json.dumps(report.to_dict(), indent=2))
     return 0
 
