@@ -66,6 +66,14 @@ def fetch_dataset(output_dir: Path) -> tuple[Path, Path]:
         "row_count": parsed.row_count,
         "column_names": list(COLUMN_NAMES),
         "column_units": list(COLUMN_UNITS),
+        "column_roles": ["feature", "feature", "feature", "feature", "feature", "target"],
+        "column_quantities": [
+            "frequency", "angle_of_attack", "chord_length", "free_stream_velocity",
+            "suction_side_displacement_thickness", "scaled_sound_pressure_level",
+        ],
+        "phenomenon": "airfoil_self_noise",
+        "experimental_unit": "airfoil_condition_frequency_measurement",
+        "measurement_method": "anechoic_wind_tunnel_acoustic_measurement",
         "measurement_origin": (
             "NASA aerodynamic and acoustic tests of airfoil blade sections "
             "conducted in an anechoic wind tunnel, distributed by UCI."
