@@ -94,6 +94,11 @@ def test_virtual_lab_reports_si_dimension_validation():
     )
     assert report.si_dimension_check.startswith("enabled")
     assert all(trial.coefficient_dimensions for trial in report.candidate_trials)
+    evolved = [trial for trial in report.candidate_trials if trial.generation > 0]
+    assert evolved
+    assert all(trial.coefficient_dimensions for trial in evolved)
+    assert report.generations_completed == 3
+    assert len(report.generation_candidate_counts) == 4
 
 
 def test_seeded_environment_generator_is_reproducible_and_searchable():
