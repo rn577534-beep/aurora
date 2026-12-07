@@ -243,7 +243,7 @@ def split_datasets_by_lineage(
                 for name, role, quantity in zip(
                     column_names, column_roles, column_quantities, strict=True
                 )
-                if role in {"group", "identifier"}
+                if role == "group"
                 and isinstance(name, str)
                 and isinstance(quantity, str)
             ]
@@ -326,7 +326,7 @@ def split_datasets_by_lineage(
 
     warnings = (
         "Dataset-level grouping uses only declared manifest lineage fields and row-level identifiers.",
-        "Datasets without declared group/identifier columns cannot be linked by row-level sample IDs.",
+        "Datasets without declared group columns cannot be linked by cross-file experimental-unit IDs.",
         "Shared laboratories are conservatively kept together; this may reduce "
         "the number of usable independent components.",
         "Unrecorded lineage and false or incomplete metadata cannot be detected.",
