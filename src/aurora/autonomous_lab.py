@@ -1,19 +1,26 @@
 """Bounded closed-loop equation discovery in isolated virtual experiments.
 
-The lab generates its own synthetic trajectories, fits candidate vector fields,
-applies each candidate by numerical integration, selects on validation
-trajectories, and reports a final untouched test score. The hidden simulator
-is an evaluation oracle, not evidence about nature.
+The lab generates synthetic trajectories, searches an allowlisted equation
+grammar, applies each candidate by numerical integration, mutates sparsity,
+and reports validation and untouched test scores. The hidden simulator is an
+evaluation oracle, not evidence about nature.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from itertools import combinations_with_replacement
 from typing import Any
 
 import numpy as np
+import sympy as sp
 from numpy.typing import NDArray
+
+from aurora.discovery.equation_grammar import (
+    EquationCandidate,
+    FeatureTerm,
+    evaluate_features,
+    search_equation_candidates,
+)
 
 
 @dataclass(frozen=True)
@@ -27,7 +34,11 @@ class VirtualSystem:
 
 @dataclass(frozen=True)
 class ModelTrial:
+    search_id: str
+    parent_search_id: str | None
+    mutation: str
     degree: int
+    sparsity_threshold: float
     equations: tuple[str, ...]
     active_terms: tuple[str, ...]
     active_term_count: int
@@ -88,7 +99,12 @@ def _system(name: str) -> VirtualSystem:
     )
 
 
-def _rk4(rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]], initial: NDArray[np.float64], dt: float, steps: int) -> NDArray[np.float64]:
+def _rk4(
+    rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]],
+    initial: NDArray[np.float64],
+    dt: float,
+    steps: int,
+) -> NDArray[np.float64]:
     states = np.empty((steps + 1, initial.size), dtype=float)
     states[0] = initial
     for index in range(steps):
@@ -97,100 +113,65 @@ def _rk4(rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]], initial: NDA
         k2 = rhs(current + 0.5 * dt * k1)
         k3 = rhs(current + 0.5 * dt * k2)
         k4 = rhs(current + dt * k3)
-        states[index + 1] = current + (dt / 6.0) * (k1 + 2*k2 + 2*k3 + k4)
-        if not np.isfinite(states[index + 1]).all() or np.max(np.abs(states[index + 1])) > 1e8:
+        states[index + 1] = current + (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+        if (
+            not np.isfinite(states[index + 1]).all()
+            or np.max(np.abs(states[index + 1])) > 1e8
+        ):
             raise FloatingPointError("virtual trajectory diverged or became non-finite")
     return states
 
 
-def _terms(state_count: int, degree: int) -> tuple[tuple[int, ...], ...]:
-    result: list[tuple[int, ...]] = [()]
-    for order in range(1, degree + 1):
-        result.extend(combinations_with_replacement(range(state_count), order))
-    return tuple(result)
-
-
-def _features(states: NDArray[np.float64], terms: Sequence[tuple[int, ...]]) -> NDArray[np.float64]:
-    columns = [
-        np.ones(states.shape[0], dtype=float) if not term
-        else np.prod(states[:, term], axis=1)
-        for term in terms
-    ]
-    return np.column_stack(columns)
-
-
-def _term_names(terms: Sequence[tuple[int, ...]], state_names: Sequence[str]) -> tuple[str, ...]:
+def _feature_names(
+    terms: Sequence[FeatureTerm], state_names: Sequence[str]
+) -> tuple[str, ...]:
     names = []
     for term in terms:
-        if not term:
+        if term.kind == "constant":
             names.append("1")
-            continue
-        counts = [term.count(index) for index in range(len(state_names))]
-        names.append("*".join(
-            name if power == 1 else f"{name}^{power}"
-            for name, power in zip(state_names, counts, strict=True) if power
-        ))
+        elif term.kind == "polynomial":
+            names.append("*".join(state_names[index] for index in term.indices))
+        else:
+            names.append(f"{term.kind}({state_names[term.indices[0]]})")
     return tuple(names)
-
-
-def _fit_candidate(
-    states: NDArray[np.float64],
-    derivatives: NDArray[np.float64],
-    state_names: Sequence[str],
-    degree: int,
-) -> tuple[NDArray[np.float64], tuple[tuple[int, ...], ...], float]:
-    terms = _terms(states.shape[1], degree)
-    design = _features(states, terms)
-    norms = np.linalg.norm(design, axis=0)
-    norms[norms == 0.0] = 1.0
-    normalized = design / norms
-    scaled = np.linalg.lstsq(normalized, derivatives, rcond=None)[0]
-    coefficients = scaled / norms[:, None]
-    scale = max(float(np.max(np.abs(coefficients))), 1.0)
-    active = np.any(np.abs(coefficients) > 1e-9 * scale, axis=1)
-    if not np.any(active):
-        raise ValueError("candidate search produced an empty equation")
-    compact_coefficients = np.linalg.lstsq(design[:, active], derivatives, rcond=None)[0]
-    prediction = design[:, active] @ compact_coefficients
-    rmse = float(np.sqrt(np.mean((derivatives - prediction) ** 2)))
-    return (
-        compact_coefficients,
-        tuple(term for term, keep in zip(terms, active, strict=True) if keep),
-        rmse,
-    )
 
 
 def _make_rhs(
     coefficients: NDArray[np.float64],
-    active_terms: Sequence[tuple[int, ...]],
+    active_terms: Sequence[FeatureTerm],
 ) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
     def rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
-        row = _features(state.reshape(1, -1), active_terms)
+        row = evaluate_features(state.reshape(1, -1), active_terms)
         return (row @ coefficients).reshape(-1)
+
     return rhs
 
 
 def _equations(
     coefficients: NDArray[np.float64],
-    active_terms: Sequence[tuple[int, ...]],
+    active_terms: Sequence[FeatureTerm],
     state_names: Sequence[str],
 ) -> tuple[str, ...]:
-    import sympy as sp
-
     symbols = {name: sp.Symbol(name) for name in state_names}
-    labels = _term_names(active_terms, state_names)
-    equations = []
+    expressions = []
     for output_index, state_name in enumerate(state_names):
         expression = sp.Integer(0)
-        for term_index, label in enumerate(labels):
-            term_expr = sp.Integer(1)
-            if label != "1":
-                for factor in label.split("*"):
-                    parts = factor.split("^")
-                    term_expr *= symbols[parts[0]] ** (int(parts[1]) if len(parts) == 2 else 1)
-            expression += sp.Float(float(coefficients[term_index, output_index]), 10) * term_expr
-        equations.append(f"d({state_name})/dt = {sp.simplify(expression)}")
-    return tuple(equations)
+        for term_index, term in enumerate(active_terms):
+            if term.kind == "constant":
+                term_expr = sp.Integer(1)
+            elif term.kind == "polynomial":
+                term_expr = sp.prod(symbols[state_names[index]] for index in term.indices)
+            elif term.kind == "sin":
+                term_expr = sp.sin(symbols[state_names[term.indices[0]]])
+            elif term.kind == "cos":
+                term_expr = sp.cos(symbols[state_names[term.indices[0]]])
+            else:
+                raise ValueError(f"unsupported equation term: {term.kind}")
+            expression += (
+                sp.Float(float(coefficients[term_index, output_index]), 10) * term_expr
+            )
+        expressions.append(f"d({state_name})/dt = {sp.simplify(expression)}")
+    return tuple(expressions)
 
 
 def _generate_split(
@@ -238,21 +219,27 @@ def run_autonomous_discovery(
     validation_trajectories: int = 4,
     test_trajectories: int = 4,
 ) -> AutonomousDiscoveryReport:
-    """Create a virtual lab, discover candidate equations, and test rollouts.
+    """Create a virtual lab, search/mutate equations, and test model rollouts.
 
-    Candidate degree is selected on validation initial conditions. Final test
-    initial conditions are generated independently and are not used for
-    selection. The simulator's exact derivative is used as training supervision.
+    Candidate structures and sparsity mutations are generated automatically.
+    Validation trajectories select the model; independent synthetic test
+    trajectories are held back until the final evaluation. Exact simulator
+    derivatives remain the training labels in this controlled benchmark.
     """
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
-    if not isinstance(max_degree, int) or isinstance(max_degree, bool) or not 1 <= max_degree <= 3:
+    if (
+        not isinstance(max_degree, int)
+        or isinstance(max_degree, bool)
+        or not 1 <= max_degree <= 3
+    ):
         raise ValueError("max_degree must be an integer from 1 through 3")
     if not np.isfinite(dt) or dt <= 0 or not np.isfinite(duration) or duration <= 0:
         raise ValueError("dt and duration must be finite and positive")
-    if any(not isinstance(count, int) or count < 2 for count in (
-        training_trajectories, validation_trajectories, test_trajectories
-    )):
+    if any(
+        not isinstance(count, int) or count < 2
+        for count in (training_trajectories, validation_trajectories, test_trajectories)
+    ):
         raise ValueError("each split requires at least two trajectories")
     steps_float = duration / dt
     steps = int(round(steps_float))
@@ -271,32 +258,46 @@ def run_autonomous_discovery(
     train_states, train_derivatives, _ = _generate_split(
         system, rng=train_rng, trajectory_count=training_trajectories, dt=dt, steps=steps
     )
-    validation_initial = tuple(system.initial_condition(validation_rng) for _ in range(validation_trajectories))
-    test_initial = tuple(system.initial_condition(test_rng) for _ in range(test_trajectories))
+    validation_initial = tuple(
+        system.initial_condition(validation_rng) for _ in range(validation_trajectories)
+    )
+    test_initial = tuple(
+        system.initial_condition(test_rng) for _ in range(test_trajectories)
+    )
 
+    candidates: tuple[EquationCandidate, ...] = search_equation_candidates(
+        train_states,
+        train_derivatives,
+        system.state_names,
+        max_degree=max_degree,
+    )
     trials = []
     fitted = []
-    for degree in range(1, max_degree + 1):
-        coefficients, active_terms, derivative_rmse = _fit_candidate(
-            train_states, train_derivatives, system.state_names, degree
-        )
-        candidate_rhs = _make_rhs(coefficients, active_terms)
+    for candidate in candidates:
+        candidate_rhs = _make_rhs(candidate.coefficients, candidate.terms)
         try:
             validation_rmse = _rollout_rmse(
                 candidate_rhs, system, validation_initial, dt=dt, steps=steps
             )
-        except FloatingPointError:
+        except (FloatingPointError, ValueError, OverflowError):
             validation_rmse = float("inf")
-        trial = ModelTrial(
-            degree=degree,
-            equations=_equations(coefficients, active_terms, system.state_names),
-            active_terms=_term_names(active_terms, system.state_names),
-            active_term_count=len(active_terms),
-            training_derivative_rmse=derivative_rmse,
-            validation_rollout_rmse=validation_rmse,
+        trials.append(
+            ModelTrial(
+                search_id=candidate.search_id,
+                parent_search_id=candidate.parent_search_id,
+                mutation=candidate.mutation,
+                degree=candidate.degree,
+                sparsity_threshold=candidate.sparsity_threshold,
+                equations=_equations(
+                    candidate.coefficients, candidate.terms, system.state_names
+                ),
+                active_terms=_feature_names(candidate.terms, system.state_names),
+                active_term_count=len(candidate.terms),
+                training_derivative_rmse=candidate.training_rmse,
+                validation_rollout_rmse=validation_rmse,
+            )
         )
-        trials.append(trial)
-        fitted.append((coefficients, active_terms, candidate_rhs))
+        fitted.append((candidate.coefficients, candidate.terms, candidate_rhs))
 
     selected_index = min(
         range(len(trials)),
@@ -304,6 +305,7 @@ def run_autonomous_discovery(
             trials[index].validation_rollout_rmse,
             trials[index].active_term_count,
             trials[index].degree,
+            trials[index].sparsity_threshold,
         ),
     )
     selected_coefficients, selected_terms, selected_rhs = fitted[selected_index]
@@ -311,7 +313,7 @@ def run_autonomous_discovery(
         final_test_rmse = _rollout_rmse(
             selected_rhs, system, test_initial, dt=dt, steps=steps
         )
-    except FloatingPointError:
+    except (FloatingPointError, ValueError, OverflowError):
         final_test_rmse = float("inf")
 
     return AutonomousDiscoveryReport(
@@ -326,15 +328,19 @@ def run_autonomous_discovery(
         candidate_trials=tuple(trials),
         selected_degree=trials[selected_index].degree,
         selected_equations=trials[selected_index].equations,
-        selected_active_terms=_term_names(selected_terms, system.state_names),
+        selected_active_terms=_feature_names(selected_terms, system.state_names),
         final_test_rollout_rmse=final_test_rmse,
         integration_step=dt,
         integration_steps=steps,
-        selection_rule="lowest validation rollout RMSE; ties prefer fewer active terms then lower degree",
+        selection_rule=(
+            "lowest validation rollout RMSE; ties prefer fewer active terms, "
+            "lower degree, then lower sparsity threshold"
+        ),
         limitations=(
-            "The virtual environment is generated from a predefined reference system; this is a controlled recovery benchmark, not open-ended discovery of nature.",
-            "Exact simulator derivatives are supplied during training; real measurements usually require noisy derivative estimation or latent-state methods.",
-            "The polynomial candidate library is limited to total degree 1 through max_degree (at most 3).",
+            "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
+            "The allowlisted grammar includes polynomial interactions, sine, and cosine terms only; it does not search arbitrary mathematical expressions.",
+            "Sparsity mutations are deterministic threshold variants, not an unconstrained evolutionary algorithm.",
+            "Exact simulator derivatives are supplied during training; real measurements need noise-aware derivative or latent-state methods.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
             "Final test trajectories are synthetic and independent by initial-condition split, not independent laboratory measurements.",
         ),
