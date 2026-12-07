@@ -400,6 +400,8 @@ def test_generated_expression_ensemble_compares_independent_system_structures():
     assert len(report.reports) == 2
     assert [item.seed for item in report.reports] == [1200, 1201]
     assert report.reports[0].environment != report.reports[1].environment
+    assert report.reports[0].environment_parameters["generator_seed"] == 1200.0
+    assert report.reports[1].environment_parameters["generator_seed"] == 1201.0
     assert len(report.equation_structure_frequencies) == 2
     assert all(
         count in {1, 2}
