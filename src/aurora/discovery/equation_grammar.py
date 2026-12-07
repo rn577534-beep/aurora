@@ -115,7 +115,7 @@ def search_equation_candidates(
         design = evaluate_features(states, polynomial_terms)
         norms = np.linalg.norm(design, axis=0)
         norms[norms == 0.0] = 1.0
-        normalized = design / norms[:, None]
+        normalized = design / norms[None, :]
         initial = np.linalg.lstsq(normalized, derivatives, rcond=None)[0]
         scale = max(float(np.max(np.abs(initial))), 1e-15)
         for round_index, threshold in enumerate(thresholds[:max_mutation_rounds]):
