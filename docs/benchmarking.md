@@ -425,3 +425,36 @@ registered. The GitHub Actions workflow runs this step after both benchmark
 scripts and uploads the catalog together with the original dataset files,
 manifests, and benchmark reports. The SQLite index is a derived artifact;
 original CSVs and provenance manifests remain the auditable source records.
+
+
+## Semantic dataset schemas and conservative cross-dataset compatibility
+
+New dataset manifests may declare four optional semantic fields:
+
+- `phenomenon`: a controlled name for the physical phenomenon being measured.
+- `column_roles`: one role per CSV column (`feature`, `target`, `time`,
+  `group`, `identifier`, `metadata`, or `unknown`).
+- `column_quantities`: one canonical quantity name per CSV column.
+- `experimental_unit` and `measurement_method`: short descriptions of the
+  observational unit and measurement process.
+
+Older manifests remain valid, but cannot participate in semantic compatibility
+checks until these fields are supplied. The Airfoil and Concrete fetchers now
+write the semantic fields explicitly.
+
+`aurora.datasets.compatibility.compare_dataset_compatibility(source, target)`
+checks that two manifests describe the same declared phenomenon, one matching
+target quantity, the same feature-quantity set, and known-convertible units.
+It rejects unknown units, same-dataset comparisons, and cross-phenomenon
+transfers. Unit families currently supported include length, time, frequency,
+velocity, pressure, density, angle, and identical dB units. It returns reasons
+rather than guessing how to align columns.
+
+This is a schema gate, not a complete transfer-learning benchmark. A positive
+result does not prove identical experimental conditions, independent samples,
+matching measurement protocols, causal equivalence, or external validity.
+Before a frozen-model cross-dataset score is meaningful, row/group overlap and
+experimental provenance must also be checked. The existing Airfoil and Concrete
+datasets intentionally fail this gate: they measure different phenomena and
+different target quantities, so they must not be presented as a cross-dataset
+generalization experiment.
