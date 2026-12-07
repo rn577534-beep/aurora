@@ -47,6 +47,7 @@ class ModelTrial:
     training_derivative_rmse: float
     validation_rollout_rmse: float
     coefficient_dimensions: tuple[tuple[str, ...], ...]
+    generation: int = 0
 
 
 @dataclass(frozen=True)
@@ -290,6 +291,7 @@ def run_autonomous_discovery(
     state_dimensions: dict[str, Dimension] | None = None,
     time_dimension: Dimension | None = None,
     population_size: int = 24,
+    evolution_generations: int = 3,
 ) -> AutonomousDiscoveryReport:
     """Create a virtual lab, search/mutate equations, and test model rollouts.
 
@@ -315,6 +317,12 @@ def run_autonomous_discovery(
         or not 2 <= population_size <= 128
     ):
         raise ValueError("population_size must be an integer from 2 through 128")
+    if (
+        not isinstance(evolution_generations, int)
+        or isinstance(evolution_generations, bool)
+        or not 0 <= evolution_generations <= 10
+    ):
+        raise ValueError("evolution_generations must be an integer from 0 through 10")
     if any(
         not isinstance(count, int) or count < 2
         for count in (training_trajectories, validation_trajectories, test_trajectories)
@@ -386,9 +394,124 @@ def run_autonomous_discovery(
                 training_derivative_rmse=candidate.training_rmse,
                 validation_rollout_rmse=validation_rmse,
                 coefficient_dimensions=candidate.coefficient_dimensions,
+                generation=0,
             )
         )
         fitted.append((candidate.coefficients, candidate.terms, candidate_rhs))
+
+    # Evolve candidate structures over bounded generations. Parents are
+    # selected only from validation-ranked, structurally unique candidates.
+    # Crossover combines feature sets; mutation adds, removes, or replaces a
+    # feature from the fixed allowlisted grammar. Every child is refit on the
+    # training observations and evaluated on validation trajectories.
+    generation_counts: list[int] = [len(trials)]
+    candidate_by_id: dict[str, EquationCandidate] = {
+        item.search_id: item for item in candidates
+    }
+    full_terms = tuple(dict.fromkeys(
+        term for item in candidates for term in item.terms
+    ))
+    evolution_rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(4)[3])
+    for generation in range(1, evolution_generations + 1):
+        ranked = sorted(
+            range(len(trials)),
+            key=lambda index: (
+                trials[index].validation_rollout_rmse,
+                trials[index].active_term_count,
+                trials[index].degree,
+                trials[index].search_id,
+            ),
+        )
+        parent_indices: list[int] = []
+        seen_parent_structures: set[tuple[int, tuple[str, ...]]] = set()
+        for index in ranked:
+            signature = (trials[index].degree, tuple(sorted(trials[index].active_terms)))
+            if signature not in seen_parent_structures and np.isfinite(
+                trials[index].validation_rollout_rmse
+            ):
+                seen_parent_structures.add(signature)
+                parent_indices.append(index)
+            if len(parent_indices) >= population_size:
+                break
+        if len(parent_indices) < 2:
+            generation_counts.append(0)
+            continue
+        new_count = 0
+        offspring_budget = population_size
+        for child_number in range(offspring_budget):
+            left_index = parent_indices[child_number % len(parent_indices)]
+            right_index = parent_indices[
+                (child_number + 1 + child_number // len(parent_indices))
+                % len(parent_indices)
+            ]
+            left = candidate_by_id[trials[left_index].search_id]
+            right = candidate_by_id[trials[right_index].search_id]
+            left_terms = set(left.terms)
+            right_terms = set(right.terms)
+            # Alternate intersection and union crossover to balance compact
+            # inheritance with exploratory recombination.
+            inherited = (
+                left_terms & right_terms if child_number % 2 == 0
+                else left_terms | right_terms
+            )
+            if not inherited:
+                inherited = left_terms or right_terms
+            child_terms = list(sorted(inherited, key=lambda term: (term.kind, term.indices)))
+            inactive_terms = [term for term in full_terms if term not in inherited]
+            mutation_kind = "crossover:intersection" if child_number % 2 == 0 else "crossover:union"
+            if inactive_terms and child_number % 3 != 0:
+                added = inactive_terms[int(evolution_rng.integers(len(inactive_terms)))]
+                child_terms.append(added)
+                mutation_kind += f"+add:{added.label}"
+            elif len(child_terms) > 1:
+                removed = child_terms.pop(int(evolution_rng.integers(len(child_terms))))
+                mutation_kind += f"+remove:{removed.label}"
+            child_terms = sorted(set(child_terms), key=lambda term: (term.kind, term.indices))
+            if not child_terms:
+                continue
+            child_design = evaluate_features(train_states, child_terms)
+            child_coefficients = np.linalg.lstsq(child_design, train_derivatives, rcond=None)[0]
+            child_residual = train_derivatives - child_design @ child_coefficients
+            child_training_rmse = float(np.sqrt(np.mean(child_residual**2)))
+            child_rhs = _make_rhs(child_coefficients, child_terms)
+            try:
+                child_validation_rmse = _rollout_rmse(
+                    child_rhs, system, validation_initial, dt=dt, steps=steps
+                )
+            except (FloatingPointError, ValueError, OverflowError):
+                child_validation_rmse = float("inf")
+            child_id = f"g{generation}-c{child_number}"
+            parent_id = left.search_id if left.search_id == right.search_id else (
+                f"{left.search_id}|{right.search_id}"
+            )
+            child_candidate = EquationCandidate(
+                search_id=child_id,
+                parent_search_id=left.search_id,
+                mutation=mutation_kind,
+                degree=max(left.degree, right.degree),
+                sparsity_threshold=min(left.sparsity_threshold, right.sparsity_threshold),
+                terms=tuple(child_terms),
+                coefficients=child_coefficients,
+                training_rmse=child_training_rmse,
+            )
+            candidate_by_id[child_id] = child_candidate
+            trials.append(ModelTrial(
+                search_id=child_id,
+                parent_search_id=parent_id,
+                mutation=mutation_kind,
+                degree=child_candidate.degree,
+                sparsity_threshold=child_candidate.sparsity_threshold,
+                equations=_equations(child_coefficients, child_terms, system.state_names),
+                active_terms=_feature_names(child_terms, system.state_names),
+                active_term_count=len(child_terms),
+                training_derivative_rmse=child_training_rmse,
+                validation_rollout_rmse=child_validation_rmse,
+                coefficient_dimensions=(),
+                generation=generation,
+            ))
+            fitted.append((child_coefficients, tuple(child_terms), child_rhs))
+            new_count += 1
+        generation_counts.append(new_count)
 
     # Build a structurally diverse finalist population. Candidates with
     # identical active-term signatures compete for one slot; the validation
@@ -453,6 +576,8 @@ def run_autonomous_discovery(
         },
         candidate_trials=tuple(trials),
         finalist_search_ids=tuple(trials[index].search_id for index in finalist_indices),
+        generations_completed=evolution_generations,
+        generation_candidate_counts=tuple(generation_counts),
         selected_degree=trials[selected_index].degree,
         selected_equations=trials[selected_index].equations,
         selected_active_terms=_feature_names(selected_terms, system.state_names),
@@ -461,7 +586,8 @@ def run_autonomous_discovery(
         integration_steps=steps,
         selection_rule=(
             f"deduplicate identical (degree, active-term) structures; retain at most "
-            f"{population_size} structurally diverse finalists; select lowest validation "
+            f"{population_size} structurally diverse finalists after {evolution_generations} "
+            f"bounded crossover/mutation generations; select lowest validation "
             "rollout RMSE, with ties preferring fewer active terms, lower degree, "
             "lower sparsity threshold, then stable search ID"
         ),
@@ -478,7 +604,7 @@ def run_autonomous_discovery(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
             "The allowlisted grammar includes polynomial interactions and a small set of bounded nonlinear transforms; it does not search arbitrary mathematical expressions, nested trees, or unrestricted symbolic programs.",
             "Nonlinear transforms require dimensionless state inputs when SI metadata is supplied; dimensioned states are excluded from those transforms.",
-            "Structural mutations greedily add, remove, or replace one allowlisted feature using a BIC-like training score; finalist diversity is enforced by unique degree/term signatures, not a full multi-generation evolutionary algorithm.",
+            "Evolution uses bounded feature-set intersection/union crossover and one-feature add/remove mutation; it is a simple evolutionary search over a fixed grammar, not unrestricted symbolic evolution. SI coefficient dimensions are not yet propagated to evolved offspring.",
             "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
             "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
