@@ -913,3 +913,76 @@ def test_constraint_audit_rejects_invalid_budget_and_tolerance():
         audit_discovered_model_constraints(report, probe_points=8)
     with pytest.raises(ValueError, match="tolerances"):
         audit_discovered_model_constraints(report, symmetry_tolerance=0)
+
+
+
+def test_hamiltonian_structure_audit_recovers_oscillator_invariant():
+    from aurora.autonomous_lab import (
+        audit_discovered_hamiltonian_structure,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "harmonic_oscillator",
+        seed=3101,
+        duration=1.0,
+        training_trajectories=8,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_degree=2,
+        population_size=6,
+        evolution_generations=0,
+    )
+    audit = audit_discovered_hamiltonian_structure(
+        discovered,
+        discovery_seed=3102,
+        audit_seed=3103,
+        discovery_points=128,
+        audit_points=128,
+        polynomial_degree=4,
+    )
+    assert audit.environment == "harmonic_oscillator"
+    assert audit.discovery_seed != audit.audit_seed
+    assert audit.audit_relative_energy_drift < 1e-5
+    assert audit.mean_absolute_divergence < 1e-5
+    assert audit.divergence_free
+    assert audit.energy_conserving
+    assert audit.hamiltonian_structure_supported
+
+
+def test_hamiltonian_audit_rejects_invalid_dimensions_and_budgets():
+    from aurora.autonomous_lab import (
+        audit_discovered_hamiltonian_structure,
+        run_autonomous_discovery,
+    )
+
+    one_state = run_autonomous_discovery(
+        "exponential_decay",
+        seed=3111,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="exactly two states"):
+        audit_discovered_hamiltonian_structure(one_state)
+    two_state = run_autonomous_discovery(
+        "damped_oscillator",
+        seed=3112,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="audit_seed"):
+        audit_discovered_hamiltonian_structure(
+            two_state, discovery_seed=7, audit_seed=7
+        )
+    with pytest.raises(ValueError, match="audit_points"):
+        audit_discovered_hamiltonian_structure(two_state, audit_points=32)
