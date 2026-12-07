@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
-from typing import Iterable
 
 import numpy as np
 from numpy.typing import NDArray
@@ -53,7 +52,11 @@ class Expression:
             label = "exp(-x^2)" if self.op == "exp_neg_square" else self.op
             return f"{label}({self.children[0].canonical()})"
         symbol = "+" if self.op == "add" else "*"
-        parts = sorted(child.canonical() for child in self.children) if self.op in {"add", "multiply"} else [c.canonical() for c in self.children]
+        parts = (
+            sorted(child.canonical() for child in self.children)
+            if self.op in {"add", "multiply"}
+            else [child.canonical() for child in self.children]
+        )
         return f"({parts[0]}{symbol}{parts[1]})"
 
 
