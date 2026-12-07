@@ -71,7 +71,13 @@ def _schema(payload: dict[str, object]) -> tuple[dict[str, tuple[str, str]], str
         if not all(isinstance(item, str) and item.strip() for item in (name, unit, role, quantity)):
             raise ValueError("semantic column entries must be non-empty strings")
         if role in {"feature", "target"}:
+            if quantity in columns:
+                raise ValueError(f"duplicate feature/target quantity: {quantity!r}")
             columns[quantity] = (role, unit)
+    if sum(role == "target" for role, _ in columns.values()) != 1:
+        raise ValueError("each dataset must declare exactly one target quantity")
+    if not any(role == "feature" for role, _ in columns.values()):
+        raise ValueError("each dataset must declare at least one feature quantity")
     return columns, phenomenon, dataset_id
 
 
