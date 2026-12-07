@@ -120,3 +120,25 @@ def test_freeze_adapter_maps_discovery_report_to_manifest_quantities():
     assert equation.coefficients == (3.5,)
     assert equation.state_quantities == ("position", "velocity")
     assert equation.target_quantity == "acceleration"
+
+
+def test_frozen_symbolic_evaluator_rejects_row_overlap(tmp_path):
+    source_manifest, source_csv = _write_dataset(
+        tmp_path, "symbolic-overlap-source", feature_unit="s", target_unit="m",
+        feature_values=[0, 1, 2], target_values=[0, 2, 4],
+    )
+    target_manifest, target_csv = _write_dataset(
+        tmp_path, "symbolic-overlap-target", feature_unit="s", target_unit="m",
+        feature_values=[0, 3, 4], target_values=[0, 6, 8],
+    )
+    equation = FrozenSymbolicEquation(
+        model_id="overlap-equation",
+        state_quantities=("time",),
+        target_quantity="position",
+        features=(Expression("variable", index=0),),
+        coefficients=(2.0,),
+    )
+    with pytest.raises(ValueError, match="independence audit rejected"):
+        run_frozen_symbolic_cross_dataset_evaluation(
+            equation, source_manifest, source_csv, target_manifest, target_csv
+        )
