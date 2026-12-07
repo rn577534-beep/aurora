@@ -673,3 +673,56 @@ or establish that samples are independent. Missing lineage declarations
 remain invisible. Use this graph alongside the row/group overlap auditor and
 human review of original source documentation. The graph does not currently
 infer hidden parentage from similar values or claim scientific causality.
+
+
+
+## Provenance-aware train/validation/test splitting
+
+AURORA now provides two leakage-resistant split operations in
+aurora.datasets.splitting.
+
+For one CSV, split_rows_by_provenance verifies the manifest and keeps every
+composite value formed from columns marked group or identifier entirely
+inside one partition. It refuses to split if no such columns are declared, if
+any group key is missing, or if fewer than three distinct groups are available.
+The split is deterministic for a fixed seed and returns zero-based data-row
+indices (the CSV header is not counted).
+
+~~~bash
+python scripts/split_dataset_by_provenance.py \
+  --manifest artifacts/cohort.provenance.json \
+  --csv artifacts/cohort.csv \
+  --output artifacts/cohort-split.json \
+  --seed 42 \
+  --train-fraction 0.70 \
+  --validation-fraction 0.15 \
+  --test-fraction 0.15
+~~~
+
+For a collection of CSV/manifest pairs,
+split_datasets_by_lineage(manifest_paths, ...) first verifies every pair,
+then connects datasets sharing declared upstream source IDs, collection,
+study, laboratory, batch, archive/workbook/extracted-data hashes, or source
+archive URL. Each connected component is assigned wholly to train, validation,
+or test. This prevents derived copies and datasets from the same declared
+experiment from leaking across partitions.
+
+The row-level and dataset-level operations solve different problems:
+row-level splitting requires stable experimental-unit identifiers inside the
+CSV; dataset-level splitting groups entire dataset files by manifest lineage.
+A manifest-level study ID cannot identify which individual rows belong to
+which study when multiple studies are mixed in one CSV.
+
+The splitter deliberately does not fall back to random row splitting when
+provenance keys are absent. If fewer than three independent groups/components
+exist, it refuses the three-way split rather than manufacturing an invalid
+partition. Shared-laboratory grouping is conservative and may make a useful
+split impossible; callers should review whether the lab identifier truly
+defines the intended generalization boundary.
+
+Limitations: only declared metadata can be enforced. Hidden duplicate
+subjects, undocumented specimen reuse, inaccurate source IDs, and missing
+lineage remain undetectable. A group-disjoint split is a leakage-control
+measure, not proof of independent experiments, representative sampling, or
+external validity. Keep the split report, seed, manifest hashes, and source
+documentation with each benchmark for reproducibility.
