@@ -252,3 +252,81 @@ def search_expression_trees(
         for tree in trees
     ]
     return tuple(sorted(fits, key=lambda fit: (fit.training_rmse, fit.feature.canonical())))
+
+
+@dataclass(frozen=True, slots=True)
+class TreeTrial:
+    fit: TreeFit
+    validation_rmse: float
+
+
+@dataclass(frozen=True, slots=True)
+class TreeDiscoveryReport:
+    selected: TreeFit
+    trials: tuple[TreeTrial, ...]
+    final_test_rmse: float
+    selection_rule: str
+
+
+def discover_expression_tree(
+    train_states: NDArray[np.float64],
+    train_target: NDArray[np.float64],
+    validation_states: NDArray[np.float64],
+    validation_target: NDArray[np.float64],
+    test_states: NDArray[np.float64],
+    test_target: NDArray[np.float64],
+    *,
+    max_depth: int = 2,
+    max_nodes: int = 4,
+    max_candidates: int = 64,
+    max_evaluations_per_candidate: int = 128,
+) -> TreeDiscoveryReport:
+    """Fit on training data, select on validation, and test once at the end.
+
+    The test arrays are never passed to the optimizer or validation ranking.
+    All splits must use the same state-column schema.
+    """
+    arrays = (
+        (train_states, train_target),
+        (validation_states, validation_target),
+        (test_states, test_target),
+    )
+    state_count = train_states.shape[1] if train_states.ndim == 2 else 0
+    for states, target in arrays:
+        if (
+            states.ndim != 2 or states.shape[1] != state_count
+            or target.ndim != 1 or target.shape[0] != states.shape[0]
+            or not np.isfinite(states).all() or not np.isfinite(target).all()
+        ):
+            raise ValueError("all splits must be finite and share the same state schema")
+
+    fits = search_expression_trees(
+        train_states,
+        train_target,
+        max_depth=max_depth,
+        max_nodes=max_nodes,
+        max_candidates=max_candidates,
+        max_evaluations_per_candidate=max_evaluations_per_candidate,
+    )
+    trials = []
+    for fit in fits:
+        prediction = evaluate_expression(fit.fitted_expression, validation_states)
+        validation_rmse = float(np.sqrt(np.mean(np.square(validation_target - prediction))))
+        trials.append(TreeTrial(fit=fit, validation_rmse=validation_rmse))
+    trials.sort(key=lambda item: (
+        item.validation_rmse,
+        item.fit.fitted_expression.node_count,
+        item.fit.feature.canonical(),
+    ))
+    selected = trials[0].fit
+    test_prediction = evaluate_expression(selected.fitted_expression, test_states)
+    final_test_rmse = float(np.sqrt(np.mean(np.square(test_target - test_prediction))))
+    return TreeDiscoveryReport(
+        selected=selected,
+        trials=tuple(trials),
+        final_test_rmse=final_test_rmse,
+        selection_rule=(
+            "fit constants on training only; select lowest validation RMSE; "
+            "evaluate the selected tree once on untouched test observations"
+        ),
+    )
