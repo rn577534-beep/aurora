@@ -49,6 +49,9 @@
 - [x] Source-free modified-energy conservation check for the leapfrog Yee update
 - [x] Analytical group-velocity diagnostic and grid-refinement tests
 - [x] Initial 2D TMz Yee-grid FDTD solver foundation (homogeneous, lossless, PEC)
+- [x] Optional first-order Mur-1 absorbing edges and source-free initial-field support (approximate; not PML)
+- [x] 2D source-free plane-wave propagation check against analytic translation (numerical tolerance test)
+- [ ] Quantified Mur reflection error versus incidence angle/frequency and grid refinement
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [x] Explicit SI unit declarations in solver manifests
 - [x] Explicit conversion/normalization for registered SI and derived units
