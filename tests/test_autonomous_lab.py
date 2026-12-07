@@ -1119,3 +1119,113 @@ def test_polynomial_invariant_space_rejects_invalid_dimension_and_tolerance():
     )
     with pytest.raises(ValueError, match="relative_rank_tolerance"):
         analyze_polynomial_invariant_space(oscillator, relative_rank_tolerance=0.5)
+
+
+
+def test_canonical_symmetry_search_recovers_noether_link_for_harmonic_oscillator():
+    from aurora.autonomous_lab import (
+        analyze_canonical_symmetry_space,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "harmonic_oscillator",
+        seed=3401,
+        duration=1.0,
+        training_trajectories=12,
+        validation_trajectories=5,
+        test_trajectories=5,
+        max_degree=2,
+        population_size=8,
+        evolution_generations=1,
+    )
+    result = analyze_canonical_symmetry_space(
+        discovered,
+        discovery_seed=3402,
+        audit_seed=3403,
+        discovery_points=256,
+        audit_points=256,
+        generator_degree=4,
+        relative_rank_tolerance=1e-4,
+        symmetry_tolerance=0.15,
+        conservation_tolerance=0.15,
+        divergence_tolerance=0.15,
+    )
+    repeated = analyze_canonical_symmetry_space(
+        discovered,
+        discovery_seed=3402,
+        audit_seed=3403,
+        discovery_points=256,
+        audit_points=256,
+        generator_degree=4,
+        relative_rank_tolerance=1e-4,
+        symmetry_tolerance=0.15,
+        conservation_tolerance=0.15,
+        divergence_tolerance=0.15,
+    )
+    assert result == repeated
+    assert result.generator_feature_count == 14
+    assert result.symmetry_nullity >= 1
+    assert len(result.generator_coefficients) == result.symmetry_nullity
+    assert len(result.audit_relative_commutator) == result.symmetry_nullity
+    assert all(np.isfinite(value) for value in result.audit_relative_commutator)
+    assert any(result.symmetry_supported)
+    assert any(result.noether_link_supported)
+
+
+def test_canonical_symmetry_search_does_not_claim_noether_link_for_damped_flow():
+    from aurora.autonomous_lab import (
+        analyze_canonical_symmetry_space,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "damped_oscillator",
+        seed=3411,
+        duration=1.0,
+        training_trajectories=10,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_degree=2,
+        population_size=6,
+        evolution_generations=0,
+    )
+    result = analyze_canonical_symmetry_space(
+        discovered,
+        discovery_seed=3412,
+        audit_seed=3413,
+        discovery_points=256,
+        audit_points=256,
+        generator_degree=2,
+        relative_rank_tolerance=1e-4,
+        symmetry_tolerance=0.15,
+        conservation_tolerance=0.15,
+        divergence_tolerance=0.05,
+    )
+    assert result.audit_mean_absolute_divergence > 0.05
+    assert not any(result.noether_link_supported)
+
+
+def test_canonical_symmetry_search_rejects_invalid_inputs():
+    from aurora.autonomous_lab import (
+        analyze_canonical_symmetry_space,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "harmonic_oscillator",
+        seed=3421,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="audit_seed"):
+        analyze_canonical_symmetry_space(
+            discovered, discovery_seed=9, audit_seed=9
+        )
+    with pytest.raises(ValueError, match="generator_degree"):
+        analyze_canonical_symmetry_space(discovered, generator_degree=7)
