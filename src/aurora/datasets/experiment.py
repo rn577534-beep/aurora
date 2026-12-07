@@ -26,6 +26,7 @@ class ProvenanceLinearExperimentReport:
     dataset_id: str
     manifest_sha256: str
     data_sha256: str
+    split_sha256: str
     split_seed: int
     split_fractions: tuple[tuple[str, float], ...]
     group_columns: tuple[str, ...]
@@ -175,10 +176,22 @@ def run_provenance_linear_experiment(
         else float(1.0 - np.sum(residual ** 2) / total)
     )
 
+    split_payload = {
+        "train_indices": list(split.train_indices),
+        "validation_indices": list(split.validation_indices),
+        "test_indices": list(split.test_indices),
+        "group_columns": list(split.group_columns),
+        "seed": seed,
+        "fractions": list(split.fractions),
+    }
+    split_sha256 = hashlib.sha256(
+        json.dumps(split_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     model_payload = {
         "experiment_id": experiment_id,
         "dataset_id": integrity.dataset_id,
         "data_sha256": integrity.actual_sha256,
+        "split_sha256": split_sha256,
         "feature_quantities": [
             quantity for quantity, role in sorted(
                 zip(quantities, roles, strict=True), key=lambda pair: pair[0]
@@ -200,13 +213,14 @@ def run_provenance_linear_experiment(
         dataset_id=integrity.dataset_id,
         manifest_sha256=split.manifest_sha256,
         data_sha256=split.data_sha256,
+        split_sha256=split_sha256,
         split_seed=seed,
         split_fractions=split.fractions,
         group_columns=split.group_columns,
-        feature_quantities=tuple(
+        feature_quantities=tuple(sorted(
             quantity for quantity, role in zip(quantities, roles, strict=True)
             if role == "feature"
-        ),
+        )),
         target_quantity=target_quantities[0],
         train_rows=len(train_index),
         validation_rows=len(validation_index),
