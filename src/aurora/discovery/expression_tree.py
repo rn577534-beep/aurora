@@ -375,6 +375,8 @@ def discover_expression_basis(
     ):
         raise ValueError("training and validation arrays must be finite and schema-aligned")
 
+    if (train_states.shape[0] + validation_states.shape[0]) * max_candidates > 2_000_000:
+        raise ValueError("expression-basis matrix budget exceeded (2,000,000 elements)")
     if (state_dimensions is None) != (target_dimension is None):
         raise ValueError("state_dimensions and target_dimension must be supplied together")
     if state_dimensions is not None and len(state_dimensions) != train_states.shape[1]:
@@ -423,10 +425,9 @@ def discover_expression_basis(
         ranked: list[tuple[float, int]] = []
         for index in available:
             column = train_matrix[:, index]
-            centered = column - np.mean(column)
-            denominator = float(np.linalg.norm(centered) * np.linalg.norm(residual))
+            denominator = float(np.linalg.norm(column) * np.linalg.norm(residual))
             correlation = (
-                abs(float(centered @ (residual - np.mean(residual)))) / denominator
+                abs(float(column @ residual)) / denominator
                 if denominator > 1e-14 else 0.0
             )
             ranked.append((correlation, index))
