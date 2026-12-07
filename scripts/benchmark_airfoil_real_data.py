@@ -8,41 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
+from aurora.baselines import regression_baselines as _regression_baselines
 from aurora.datasets.airfoil import COLUMN_NAMES, make_group_holdout_indices
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
-
-
-def _regression_baselines(
-    features: np.ndarray,
-    target: np.ndarray,
-    train: np.ndarray,
-    test: np.ndarray,
-) -> dict[str, dict[str, float]]:
-    """Fit train-mean and standardized ordinary-least-squares baselines."""
-    x_train, x_test = features[train], features[test]
-    y_train, y_test = target[train], target[test]
-
-    def score(prediction: np.ndarray) -> dict[str, float]:
-        rmse = float(np.sqrt(np.mean((y_test - prediction) ** 2)))
-        denominator = float(np.sum((y_test - np.mean(y_test)) ** 2))
-        r2 = (
-            1.0 - float(np.sum((y_test - prediction) ** 2)) / denominator
-            if denominator > 0.0 else float("nan")
-        )
-        return {"test_rmse_db": rmse, "test_r2": r2}
-
-    mean_prediction = np.full(y_test.shape, float(np.mean(y_train)))
-    means = np.mean(x_train, axis=0)
-    scales = np.std(x_train, axis=0)
-    scales = np.where(scales > 0.0, scales, 1.0)
-    design_train = np.column_stack((np.ones(x_train.shape[0]), (x_train - means) / scales))
-    design_test = np.column_stack((np.ones(x_test.shape[0]), (x_test - means) / scales))
-    coefficients = np.linalg.lstsq(design_train, y_train, rcond=None)[0]
-    linear_prediction = design_test @ coefficients
-    return {
-        "train_mean": score(mean_prediction),
-        "linear_least_squares": score(linear_prediction),
-    }
 
 
 def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dict:
@@ -71,7 +39,7 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
         elif group_count != observed_group_count:
             raise RuntimeError("experimental group count changed between repeats")
 
-        baselines = _regression_baselines(features, target, train, test)
+        baselines = _regression_baselines(features, target, train, test, target_unit="db")
         discovery = SparsePolynomialDiscovery(
             degree=2, threshold=1e-7, random_state=seed
         ).discover(
