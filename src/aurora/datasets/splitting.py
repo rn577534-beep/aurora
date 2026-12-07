@@ -219,7 +219,7 @@ def split_datasets_by_lineage(
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     records: dict[str, dict[str, object]] = {}
     dataset_hashes: dict[str, tuple[str, str]] = {}
-    dataset_group_keys: dict[str, set[tuple[str, str]]] = {}
+    dataset_csv_paths: dict[str, Path] = {}
     for path in paths:
         data_path = path.with_name(path.name.removesuffix(".provenance.json") + ".csv")
         integrity = verify_dataset_manifest(path, data_path)
@@ -236,38 +236,7 @@ def split_datasets_by_lineage(
         dataset_hashes[dataset_id] = (
             hashlib.sha256(path.read_bytes()).hexdigest(), integrity.actual_sha256
         )
-        column_names = payload.get("column_names", [])
-        column_roles = payload.get("column_roles", [])
-        column_quantities = payload.get("column_quantities", column_names)
-        if (
-            isinstance(column_names, list)
-            and isinstance(column_roles, list)
-            and isinstance(column_quantities, list)
-            and len(column_names) == len(column_roles) == len(column_quantities)
-        ):
-            selected = [
-                (name, quantity)
-                for name, role, quantity in zip(
-                    column_names, column_roles, column_quantities, strict=True
-                )
-                if role == "group"
-                and isinstance(name, str)
-                and isinstance(quantity, str)
-            ]
-            keys: set[tuple[str, str]] = set()
-            with data_path.open("r", encoding="utf-8-sig", newline="") as stream:
-                for row in csv.DictReader(stream):
-                    for column_name, quantity in selected:
-                        value = row.get(column_name, "").strip()
-                        if not value:
-                            raise ValueError(
-                                f"missing group/identifier value in {data_path} "
-                                f"for column {column_name!r}"
-                            )
-                        keys.add((quantity, value))
-            dataset_group_keys[dataset_id] = keys
-        else:
-            dataset_group_keys[dataset_id] = set()
+        dataset_csv_paths[dataset_id] = data_path
 
     parent = {dataset_id: dataset_id for dataset_id in records}
 
@@ -291,11 +260,40 @@ def split_datasets_by_lineage(
     upstream_owners: dict[str, str] = {}
     group_value_owners: dict[tuple[str, str], str] = {}
     for dataset_id, payload in records.items():
-        for group_key in dataset_group_keys.get(dataset_id, set()):
-            if group_key in group_value_owners:
-                union(dataset_id, group_value_owners[group_key])
-            else:
-                group_value_owners[group_key] = dataset_id
+        column_names = payload.get("column_names", [])
+        column_roles = payload.get("column_roles", [])
+        column_quantities = payload.get("column_quantities", column_names)
+        if (
+            isinstance(column_names, list)
+            and isinstance(column_roles, list)
+            and isinstance(column_quantities, list)
+            and len(column_names) == len(column_roles) == len(column_quantities)
+        ):
+            selected = [
+                (name, quantity)
+                for name, role, quantity in zip(
+                    column_names, column_roles, column_quantities, strict=True
+                )
+                if role == "group"
+                and isinstance(name, str)
+                and isinstance(quantity, str)
+            ]
+            with dataset_csv_paths[dataset_id].open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as stream:
+                for row in csv.DictReader(stream):
+                    for column_name, quantity in selected:
+                        value = row.get(column_name, "").strip()
+                        if not value:
+                            raise ValueError(
+                                f"missing group value in {dataset_csv_paths[dataset_id]} "
+                                f"for column {column_name!r}"
+                            )
+                        group_key = (quantity, value)
+                        if group_key in group_value_owners:
+                            union(dataset_id, group_value_owners[group_key])
+                        else:
+                            group_value_owners[group_key] = dataset_id
         for field in lineage_fields:
             value = payload.get(field)
             if isinstance(value, str) and value.strip():
