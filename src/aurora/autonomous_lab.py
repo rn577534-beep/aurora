@@ -955,7 +955,7 @@ def run_expression_tree_virtual_discovery(
         bootstrap_coefficients: dict[str, list[float]] = {
             name: [] for name in selected_names
         }
-        selection_counts = {name: 0 for name in selected_names}
+        selection_counts: dict[str, int] = {}
         rng = np.random.default_rng(
             np.random.SeedSequence([seed, 6007, output_index])
         )
@@ -987,10 +987,10 @@ def run_expression_tree_virtual_discovery(
                     bootstrap_fit.features, bootstrap_fit.coefficients, strict=True
                 )
             }
-            for name in selected_names:
-                if name in replicate:
-                    selection_counts[name] += 1
-                    bootstrap_coefficients[name].append(float(replicate[name]))
+            for name, coefficient in replicate.items():
+                selection_counts[name] = selection_counts.get(name, 0) + 1
+                if name in bootstrap_coefficients:
+                    bootstrap_coefficients[name].append(float(coefficient))
         intervals = []
         frequencies = []
         for name, base_coefficient in zip(
@@ -1004,11 +1004,12 @@ def run_expression_tree_virtual_discovery(
                 # interval; retain the point estimate and expose zero frequency.
                 lower = upper = float(base_coefficient)
             intervals.append((float(lower), float(upper)))
-            frequencies.append((
-                name, selection_counts[name] / bootstrap_repetitions
-            ))
+        frequencies = [
+            (name, count / bootstrap_repetitions)
+            for name, count in selection_counts.items()
+        ]
         coefficient_intervals.append(tuple(intervals))
-        selection_frequencies.append(tuple(frequencies))
+        selection_frequencies.append(tuple(sorted(frequencies)))
 
     def discovered_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
         row = state.reshape(1, -1)
