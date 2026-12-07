@@ -66,6 +66,15 @@ def fetch_dataset(output_dir: Path) -> tuple[Path, Path]:
         "row_count": parsed.row_count,
         "column_names": list(COLUMN_NAMES),
         "column_units": list(COLUMN_UNITS),
+        "column_roles": ["feature"] * 8 + ["target"],
+        "column_quantities": [
+            "cement_content", "blast_furnace_slag_content", "fly_ash_content",
+            "water_content", "superplasticizer_content", "coarse_aggregate_content",
+            "fine_aggregate_content", "curing_age", "compressive_strength",
+        ],
+        "phenomenon": "concrete_compressive_strength",
+        "experimental_unit": "concrete_mixture_age_observation",
+        "measurement_method": "reported_compressive_strength_test",
         "measurement_origin": (
             "Concrete mixture ingredient quantities and measured compressive strength "
             "records, attributed by UCI to Yeh (1998)."
