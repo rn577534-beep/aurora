@@ -13,8 +13,8 @@ import numpy as np
 
 from aurora.datasets.compatibility import compare_dataset_compatibility
 from aurora.datasets.cross_dataset import _manifest, _read_numeric_csv
-from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.independence import audit_dataset_independence
+from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.discovery.expression_tree import Expression, evaluate_expression
 
 
