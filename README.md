@@ -110,7 +110,7 @@ python scripts/fetch_airfoil_dataset.py
 python scripts/benchmark_airfoil_real_data.py --repeats 5
 ```
 
-The acquisition pipeline has now run successfully in GitHub Actions on the official UCI archive (1,503 rows). The first 10-repeat grouped-holdout baseline achieved median RMSE 4.3100 dB and median R² 0.6184. These are predictive metrics on one dataset, not proof of a physical law or cross-facility generalization. The report, data CSV, and provenance manifest are archived in the [real-data workflow artifact](https://github.com/rn577534-beep/aurora/actions/runs/47743214400). Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
+The acquisition pipeline has run successfully in GitHub Actions on the official UCI archive (1,503 rows). The real-data benchmark now compares a training-mean predictor, standardized ordinary least squares, and AURORA sparse polynomial discovery on identical repeated grouped holdouts. Each model receives the same train/test rows for each seed; the new workflow publishes per-repeat metrics, aggregate summaries, and dataset provenance. The earlier AURORA-only run achieved median RMSE 4.3100 dB and median R² 0.6184, but it is not a fair comparison against simple baselines. See [benchmarking.md](docs/benchmarking.md) for the protocol. These remain predictive results on one dataset, not proof of a physical law or cross-facility generalization. Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
 
 ## Design principles
 
