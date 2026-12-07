@@ -45,10 +45,13 @@ def test_end_to_end_experiment_uses_group_disjoint_partitions_and_validation_sel
     assert min(report.train_groups, report.validation_groups, report.test_groups) >= 1
     assert report.coefficients[0] == pytest.approx(2.25, abs=1e-8)
     assert report.test_rmse < 1e-8
+    assert report.selected_alpha == 0.0
+    assert len(report.validation_candidates) == 6
     assert report.test_evaluated_once_after_selection is True
     assert report.refitted_on_validation is False
     assert report.refitted_on_test is False
     assert len(report.model_sha256) == 64
+    assert len(report.experiment_sha256) == 64
     assert len(report.split_sha256) == 64
     assert len(report.data_sha256) == 64
     assert len(report.manifest_sha256) == 64
