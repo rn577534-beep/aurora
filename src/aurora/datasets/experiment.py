@@ -428,3 +428,461 @@ def run_provenance_linear_experiment(
             "The test partition must not be reused for further model or hyperparameter selection.",
         ),
     )
+
+
+
+@dataclass(frozen=True)
+class ProvenanceSymbolicExperimentReport:
+    """Auditable result of symbolic discovery on provenance-disjoint data."""
+
+    experiment_id: str
+    dataset_id: str
+    manifest_sha256: str
+    data_sha256: str
+    split_sha256: str
+    split_seed: int
+    group_columns: tuple[str, ...]
+    feature_quantities: tuple[str, ...]
+    target_quantity: str
+    train_rows: int
+    validation_rows: int
+    test_rows: int
+    train_groups: int
+    validation_groups: int
+    test_groups: int
+    candidate_count: int
+    selected_terms: tuple[str, ...]
+    coefficients: tuple[float, ...]
+    training_rmse: float
+    validation_rmse: float
+    test_rmse: float
+    test_mae: float
+    test_r2: float | None
+    test_evaluated_once_after_selection: bool
+    refitted_on_validation: bool
+    refitted_on_test: bool
+    model_sha256: str
+    experiment_sha256: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class FrozenSymbolicModel:
+    """Serializable allowlisted expression trees and their fitted coefficients."""
+
+    schema_version: int
+    feature_quantities: tuple[str, ...]
+    target_quantity: str
+    features: tuple[object, ...]
+    coefficients: tuple[float, ...]
+    model_sha256: str
+
+    def to_dict(self) -> dict[str, object]:
+        from aurora.discovery.expression_tree import Expression
+
+        def encode(node: Expression) -> dict[str, object]:
+            return {
+                "op": node.op,
+                "index": node.index,
+                "value": node.value,
+                "children": [encode(child) for child in node.children],
+            }
+
+        return {
+            "schema_version": self.schema_version,
+            "feature_quantities": list(self.feature_quantities),
+            "target_quantity": self.target_quantity,
+            "features": [encode(feature) for feature in self.features],
+            "coefficients": list(self.coefficients),
+            "model_sha256": self.model_sha256,
+        }
+
+
+def _expression_payload(node: object) -> dict[str, object]:
+    from aurora.discovery.expression_tree import Expression
+
+    if not isinstance(node, Expression):
+        raise ValueError("symbolic model contains a non-expression feature")
+    return {
+        "op": node.op,
+        "index": node.index,
+        "value": node.value,
+        "children": [_expression_payload(child) for child in node.children],
+    }
+
+
+def _symbolic_model_payload(
+    feature_quantities: tuple[str, ...],
+    target_quantity: str,
+    features: tuple[object, ...],
+    coefficients: tuple[float, ...],
+) -> dict[str, object]:
+    return {
+        "feature_quantities": list(feature_quantities),
+        "target_quantity": target_quantity,
+        "features": [_expression_payload(feature) for feature in features],
+        "coefficients": list(coefficients),
+    }
+
+
+def _symbolic_model_digest(payload: dict[str, object]) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def frozen_symbolic_model_from_report(
+    report: ProvenanceSymbolicExperimentReport,
+    features: tuple[object, ...],
+) -> FrozenSymbolicModel:
+    """Build an artifact only when its exact expression and coefficient hash matches."""
+    payload = _symbolic_model_payload(
+        report.feature_quantities,
+        report.target_quantity,
+        features,
+        report.coefficients,
+    )
+    digest = _symbolic_model_digest(payload)
+    if digest != report.model_sha256:
+        raise ValueError("symbolic report fingerprint does not match its model")
+    return FrozenSymbolicModel(
+        schema_version=1,
+        feature_quantities=report.feature_quantities,
+        target_quantity=report.target_quantity,
+        features=features,
+        coefficients=report.coefficients,
+        model_sha256=digest,
+    )
+
+
+def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, object]:
+    from aurora.discovery.expression_tree import Expression
+
+    if (
+        isinstance(model.schema_version, bool)
+        or model.schema_version != 1
+        or not model.feature_quantities
+        or any(not isinstance(item, str) or not item for item in model.feature_quantities)
+        or not isinstance(model.target_quantity, str)
+        or not model.target_quantity
+        or not model.features
+        or len(model.features) != len(model.coefficients)
+        or any(
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not math.isfinite(value)
+            for value in model.coefficients
+        )
+        or any(
+            not isinstance(feature, Expression)
+            or feature.depth > 4
+            or feature.node_count > 31
+            for feature in model.features
+        )
+    ):
+        raise ValueError("symbolic model metadata, expression bounds, or coefficients are invalid")
+    payload = _symbolic_model_payload(
+        model.feature_quantities,
+        model.target_quantity,
+        model.features,
+        model.coefficients,
+    )
+    if _symbolic_model_digest(payload) != model.model_sha256:
+        raise ValueError("symbolic model fingerprint verification failed")
+    return payload
+
+
+def save_frozen_symbolic_model(
+    model: FrozenSymbolicModel, path: str | Path
+) -> Path:
+    """Save allowlisted expression ASTs as JSON; never serializes executable code."""
+    payload = _validated_symbolic_model_payload(model)
+    artifact = {
+        "schema_version": 1,
+        **payload,
+        "model_sha256": model.model_sha256,
+    }
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        json.dumps(artifact, sort_keys=True, indent=2, allow_nan=False) + chr(10),
+        encoding="utf-8",
+    )
+    return output
+
+
+def load_frozen_symbolic_model(path: str | Path) -> FrozenSymbolicModel:
+    """Load bounded expression trees from strict JSON and verify their fingerprint."""
+    from aurora.discovery.expression_tree import Expression
+
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    required = {
+        "schema_version", "feature_quantities", "target_quantity",
+        "features", "coefficients", "model_sha256",
+    }
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != required
+        or isinstance(payload.get("schema_version"), bool)
+        or not isinstance(payload.get("schema_version"), int)
+        or payload["schema_version"] != 1
+    ):
+        raise ValueError("symbolic artifact has an unsupported schema")
+
+    def decode(raw: object, depth: int = 1) -> Expression:
+        if depth > 4 or not isinstance(raw, dict) or set(raw) != {
+            "op", "index", "value", "children"
+        }:
+            raise ValueError("symbolic expression node is malformed or too deep")
+        children = raw["children"]
+        if not isinstance(children, list) or len(children) > 2:
+            raise ValueError("symbolic expression children are invalid")
+        node = Expression(
+            op=raw["op"],
+            index=raw["index"],
+            value=raw["value"],
+            children=tuple(decode(child, depth + 1) for child in children),
+        )
+        if node.node_count > 31:
+            raise ValueError("symbolic expression exceeds node budget")
+        return node
+
+    raw_features = payload["features"]
+    raw_coefficients = payload["coefficients"]
+    quantities = payload["feature_quantities"]
+    if (
+        not isinstance(raw_features, list)
+        or not raw_features
+        or not isinstance(raw_coefficients, list)
+        or len(raw_features) != len(raw_coefficients)
+        or not isinstance(quantities, list)
+        or not quantities
+        or any(not isinstance(value, str) or not value for value in quantities)
+        or not isinstance(payload["target_quantity"], str)
+        or not payload["target_quantity"]
+        or not isinstance(payload["model_sha256"], str)
+        or len(payload["model_sha256"]) != 64
+        or any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in raw_coefficients
+        )
+    ):
+        raise ValueError("symbolic artifact metadata or coefficients are invalid")
+    features = tuple(decode(raw) for raw in raw_features)
+    model = FrozenSymbolicModel(
+        schema_version=1,
+        feature_quantities=tuple(quantities),
+        target_quantity=payload["target_quantity"],
+        features=features,
+        coefficients=tuple(float(value) for value in raw_coefficients),
+        model_sha256=payload["model_sha256"],
+    )
+    _validated_symbolic_model_payload(model)
+    return model
+
+
+def predict_frozen_symbolic_model(
+    model: FrozenSymbolicModel, features: np.ndarray
+) -> np.ndarray:
+    """Evaluate a verified symbolic model on finite rows in declared feature order."""
+    from aurora.discovery.expression_tree import evaluate_expression
+
+    _validated_symbolic_model_payload(model)
+    if (
+        features.ndim != 2
+        or features.shape[1] != len(model.feature_quantities)
+        or not np.isfinite(features).all()
+    ):
+        raise ValueError("features must be finite and match the declared feature schema")
+    prediction = np.zeros(features.shape[0], dtype=float)
+    for expression, coefficient in zip(model.features, model.coefficients, strict=True):
+        prediction += coefficient * evaluate_expression(expression, features)
+    if not np.isfinite(prediction).all():
+        raise FloatingPointError("symbolic prediction became non-finite")
+    return prediction
+
+
+def run_provenance_symbolic_experiment(
+    manifest_path: str | Path,
+    data_path: str | Path,
+    *,
+    experiment_id: str,
+    train_fraction: float = 0.70,
+    validation_fraction: float = 0.15,
+    test_fraction: float = 0.15,
+    seed: int = 42,
+    max_terms: int = 3,
+    max_depth: int = 3,
+    max_nodes: int = 4,
+    max_candidates: int = 96,
+) -> tuple[ProvenanceSymbolicExperimentReport, FrozenSymbolicModel]:
+    """Discover a symbolic model on training rows, select on validation, test once.
+
+    The symbolic search and structural evolution receive only training arrays.
+    Validation is used only inside the basis selector. Test rows are not passed
+    to discovery, mutation, fitting, or selection.
+    """
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    if not isinstance(experiment_id, str) or not experiment_id.strip():
+        raise ValueError("experiment_id must be a non-empty string")
+    if (
+        not isinstance(seed, int) or isinstance(seed, bool)
+        or not 1 <= max_terms <= 8
+        or not 1 <= max_candidates <= 256
+        or not 1 <= max_depth <= 4
+        or not 1 <= max_nodes <= 31
+    ):
+        raise ValueError("invalid symbolic experiment seed or search budget")
+
+    integrity = verify_dataset_manifest(manifest_path, data_path)
+    if not integrity.verified:
+        raise ValueError(
+            "dataset integrity verification failed: " + ", ".join(integrity.errors)
+        )
+    manifest = _manifest(manifest_path)
+    names, roles, quantities = (
+        manifest["column_names"], manifest["column_roles"], manifest["column_quantities"]
+    )
+    if not all(isinstance(value, list) for value in (names, roles, quantities)):
+        raise ValueError("manifest must declare column_names, column_roles and column_quantities")
+    targets = [
+        quantity for quantity, role in zip(quantities, roles, strict=True)
+        if role == "target"
+    ]
+    if len(targets) != 1:
+        raise ValueError("symbolic experiment requires exactly one declared target")
+
+    split = split_rows_by_provenance(
+        manifest_path,
+        data_path,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        test_fraction=test_fraction,
+        seed=seed,
+    )
+    all_features, all_targets = _read_numeric_csv(data_path, names, roles, quantities)
+    train_index = np.asarray(split.train_indices, dtype=int)
+    validation_index = np.asarray(split.validation_indices, dtype=int)
+    test_index = np.asarray(split.test_indices, dtype=int)
+    if min(len(train_index), len(validation_index), len(test_index)) < 2:
+        raise ValueError("symbolic discovery requires at least two rows in each partition")
+
+    train_x, train_y = all_features[train_index], all_targets[train_index]
+    validation_x, validation_y = all_features[validation_index], all_targets[validation_index]
+    test_x, test_y = all_features[test_index], all_targets[test_index]
+
+    # Discovery/evolution is isolated from test arrays by the function boundary.
+    fit = discover_expression_basis(
+        train_x,
+        train_y,
+        validation_x,
+        validation_y,
+        max_terms=max_terms,
+        max_depth=max_depth,
+        max_nodes=max_nodes,
+        max_candidates=max_candidates,
+    )
+    from aurora.discovery.expression_tree import evaluate_expression
+
+    test_prediction = np.zeros(test_y.shape, dtype=float)
+    for expression, coefficient in zip(fit.features, fit.coefficients, strict=True):
+        test_prediction += coefficient * evaluate_expression(expression, test_x)
+    residual = test_y - test_prediction
+    test_rmse = _rmse(test_y, test_prediction)
+    test_mae = float(np.mean(np.abs(residual)))
+    total = float(np.sum((test_y - np.mean(test_y)) ** 2))
+    test_r2 = (
+        None if total <= np.finfo(float).eps
+        else float(1.0 - np.sum(residual ** 2) / total)
+    )
+
+    split_payload = {
+        "train_indices": list(split.train_indices),
+        "validation_indices": list(split.validation_indices),
+        "test_indices": list(split.test_indices),
+        "group_columns": list(split.group_columns),
+        "seed": seed,
+        "fractions": list(split.fractions),
+    }
+    split_sha256 = hashlib.sha256(
+        json.dumps(split_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    feature_pairs = [
+        (quantity, name)
+        for name, role, quantity in zip(names, roles, quantities, strict=True)
+        if role == "feature"
+    ]
+    feature_quantities = tuple(quantity for quantity, _ in sorted(feature_pairs))
+    model_payload = _symbolic_model_payload(
+        feature_quantities, targets[0], fit.features, fit.coefficients
+    )
+    model_sha256 = _symbolic_model_digest(model_payload)
+    experiment_payload = {
+        "experiment_id": experiment_id,
+        "dataset_id": integrity.dataset_id,
+        "manifest_sha256": split.manifest_sha256,
+        "data_sha256": integrity.actual_sha256,
+        "split_sha256": split_sha256,
+        "seed": seed,
+        "group_columns": list(split.group_columns),
+        "search": {
+            "max_terms": max_terms, "max_depth": max_depth,
+            "max_nodes": max_nodes, "max_candidates": max_candidates,
+        },
+        "model_sha256": model_sha256,
+    }
+    experiment_sha256 = hashlib.sha256(
+        json.dumps(experiment_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    group_counts = dict(split.group_counts)
+    model = FrozenSymbolicModel(
+        schema_version=1,
+        feature_quantities=feature_quantities,
+        target_quantity=targets[0],
+        features=fit.features,
+        coefficients=fit.coefficients,
+        model_sha256=model_sha256,
+    )
+    report = ProvenanceSymbolicExperimentReport(
+        experiment_id=experiment_id,
+        dataset_id=integrity.dataset_id,
+        manifest_sha256=split.manifest_sha256,
+        data_sha256=integrity.data_sha256,
+        split_sha256=split_sha256,
+        split_seed=seed,
+        group_columns=split.group_columns,
+        feature_quantities=feature_quantities,
+        target_quantity=targets[0],
+        train_rows=len(train_index),
+        validation_rows=len(validation_index),
+        test_rows=len(test_index),
+        train_groups=group_counts["train"],
+        validation_groups=group_counts["validation"],
+        test_groups=group_counts["test"],
+        candidate_count=fit.candidate_count,
+        selected_terms=tuple(feature.canonical() for feature in fit.features),
+        coefficients=fit.coefficients,
+        training_rmse=fit.training_rmse,
+        validation_rmse=fit.validation_rmse,
+        test_rmse=test_rmse,
+        test_mae=test_mae,
+        test_r2=test_r2,
+        test_evaluated_once_after_selection=True,
+        refitted_on_validation=False,
+        refitted_on_test=False,
+        model_sha256=model_sha256,
+        experiment_sha256=experiment_sha256,
+        limitations=(
+            "The search is a bounded allowlisted expression grammar with greedy sparse basis selection.",
+            "The current symbolic grammar does not infer derivatives or discover general ODE systems from static rows.",
+            "The test partition is group-disjoint only according to declared metadata; independent collection is not proven.",
+            "SI dimensional filtering is not applied unless a future adapter explicitly supplies validated units.",
+            "A held-out score is predictive evidence for this dataset, not proof of a physical law.",
+        ),
+    )
+    return report, model
