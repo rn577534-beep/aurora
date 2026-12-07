@@ -1,7 +1,27 @@
 """Scientific model-discovery algorithms."""
 
+from aurora.discovery.expression_tree import (
+    Expression,
+    TreeFit,
+    evaluate_expression,
+    fit_expression_constants,
+    generate_expression_trees,
+    infer_expression_dimension,
+    search_expression_trees,
+)
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
 from aurora.discovery.pysr import PySRDiscovery
 
-__all__ = ["SparsePolynomialDiscovery", "PySINDyDiscovery", "PySRDiscovery"]
+__all__ = [
+    "Expression",
+    "SparsePolynomialDiscovery",
+    "PySINDyDiscovery",
+    "PySRDiscovery",
+    "TreeFit",
+    "evaluate_expression",
+    "fit_expression_constants",
+    "generate_expression_trees",
+    "infer_expression_dimension",
+    "search_expression_trees",
+]
