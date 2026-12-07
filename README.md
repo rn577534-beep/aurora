@@ -102,6 +102,32 @@ The worker accepts only JSON configuration and fixed allowlisted task names; it 
 
 `FDTD2DTMzConfig` and `simulate_fdtd_2d_tmz` implement a 2D TMz Yee-grid baseline with staggered Ez/Hx/Hy fields, a soft Gaussian Ez source, the 2D Courant condition, and caller-supplied source-free initial fields. The default boundary is PEC; `boundary_condition="mur1"` selects approximate first-order Mur absorbing edges. Mur-1 is frequency/angle dependent, its corners use an averaged edge estimate, and it is not a PML or reflection-free. The solver has an automated source-free plane-wave translation check against an analytic Gaussian profile. The model remains homogeneous and lossless; it does not include material interfaces, conductivity, dispersive materials, TEz mode, PML, or 3D fields. It retains complete field history, so memory grows with time steps and grid area.
 
+### Optional large-dataset analytics
+
+For larger CSV/Parquet research files, install the optional DuckDB + Polars
+adapter without adding these packages to AURORA's core dependencies:
+
+```bash
+pip install "aurora-research[analytics]"
+```
+
+```python
+from aurora.datasets.analytics import profile_dataset, convert_dataset_to_parquet
+
+profile = profile_dataset("data/measurements.csv")
+artifact = convert_dataset_to_parquet(
+    "data/measurements.csv", "data/measurements.parquet"
+)
+print(profile.row_count, profile.null_counts)
+print(artifact.source_sha256, artifact.destination_sha256)
+```
+
+DuckDB performs schema/row/null aggregation inside its query engine; Polars
+converts files with lazy execution. The original source is retained and hashed.
+These utilities do not infer units or establish experimental independence.
+See [benchmarking.md](docs/benchmarking.md#optional-duckdb-and-polars-analytics)
+for details.
+
 ### Real experimental dataset pathway
 
 AURORA now includes reproducible fetchers for two public UCI experimental datasets: Airfoil Self-Noise (NASA wind-tunnel acoustics) and Concrete Compressive Strength (laboratory concrete mixture/strength measurements). Both pipelines record archive and source-file hashes, normalized CSV hashes, declared CC BY 4.0 license, citation, retrieval timestamp, units, and row count. Airfoil evaluation holds out complete recorded wind-tunnel conditions; concrete evaluation holds out identical ingredient recipes. Neither split proves statistical independence; the concrete source has no specimen, batch, or laboratory identifiers.
