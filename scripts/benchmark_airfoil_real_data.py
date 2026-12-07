@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from aurora.baselines import regression_baselines as _regression_baselines
+from aurora.benchmarking import paired_rmse_comparison
 from aurora.datasets.airfoil import COLUMN_NAMES, make_group_holdout_indices
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 
@@ -84,6 +85,13 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
             "median_test_r2": float(np.median(r2)),
         }
 
+    paired_comparison = paired_rmse_comparison(
+        metric_values("linear_least_squares", "test_rmse_db"),
+        metric_values("sparse_polynomial", "test_rmse_db"),
+        reference_name="linear_least_squares",
+        candidate_name="sparse_polynomial",
+    )
+
     return {
         "dataset_id": metadata["dataset_id"],
         "dataset_title": metadata["title"],
@@ -104,6 +112,7 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
         },
         "repeats": repeats,
         "summary": summary,
+        "paired_comparison_vs_linear": paired_comparison,
         "runs": results,
         "created_at_utc": datetime.now(UTC).isoformat(),
         "interpretation_limits": [
