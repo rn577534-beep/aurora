@@ -703,9 +703,11 @@ For a collection of CSV/manifest pairs,
 split_datasets_by_lineage(manifest_paths, ...) first verifies every pair,
 then connects datasets sharing declared upstream source IDs, collection,
 study, laboratory, batch, archive/workbook/extracted-data hashes, or source
-archive URL. Each connected component is assigned wholly to train, validation,
-or test. This prevents derived copies and datasets from the same declared
-experiment from leaking across partitions.
+archive URL. It also reads columns marked group or identifier and links files
+that share a value under the same semantic column quantity (for example, a
+subject or specimen key). Each connected component is assigned wholly to
+train, validation, or test. This prevents derived copies, shared subjects, and
+datasets from the same declared experiment from leaking across partitions.
 
 The row-level and dataset-level operations solve different problems:
 row-level splitting requires stable experimental-unit identifiers inside the
