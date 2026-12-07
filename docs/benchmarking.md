@@ -227,3 +227,33 @@ A GitHub Actions workflow runs the harness and archives its JSON report as
 memory scaling; it does not measure physical accuracy or validate Maxwell's
 equations against laboratory measurements.
 
+
+## Integrated scientific candidate review
+
+`aurora.scientific_review.review_candidate_predictions` combines
+held-out RMSE/MAE/R², improvement over a caller-supplied baseline, normalized
+error, residual diagnostics, and optional design-matrix rank/conditioning into
+one structured report. Example:
+
+```python
+from aurora.scientific_review import review_candidate_predictions
+
+report = review_candidate_predictions(
+    observed=y_test,
+    predicted=candidate_predictions,
+    baseline_predicted=training_mean_predictions,
+    parameter_count=number_of_fitted_parameters,
+    design_matrix=test_design_matrix,
+)
+print(report.to_dict())
+```
+
+The baseline predictions must be produced without using held-out target values.
+For unordered observations, lag-1 residual correlation is not interpreted as
+temporal structure. Rank deficiency and severe conditioning are flagged because
+they undermine coefficient identifiability or stability. The assessment labels
+are deliberately limited to performance on the supplied holdout. Every report
+warns that a predictive result does not prove causality, a mechanism, a physical
+law, or generalization to other experiments. This is a reusable analytical
+review layer, not an autonomous scientist and not a substitute for domain
+expertise, dimensional constraints, independent replication, or falsification.
