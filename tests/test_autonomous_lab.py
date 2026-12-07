@@ -143,3 +143,26 @@ def test_evolutionary_search_is_reproducible():
     assert [item.mutation for item in first.candidate_trials] == [
         item.mutation for item in second.candidate_trials
     ]
+
+
+def test_model_transfer_reuses_equation_without_refitting():
+    from aurora.autonomous_lab import evaluate_model_transfer
+
+    source = run_autonomous_discovery("exponential_decay", seed=71)
+    transfer = evaluate_model_transfer(
+        source, "exponential_decay", target_seed=72, trajectories=5
+    )
+    assert transfer.transferred_without_refitting
+    assert transfer.source_seed == 71
+    assert transfer.target_seed == 72
+    assert transfer.trajectories_evaluated == 5
+    assert transfer.rollout_rmse < 1e-5
+    assert transfer.failure_reason is None
+
+
+def test_model_transfer_rejects_incompatible_state_schema():
+    from aurora.autonomous_lab import evaluate_model_transfer
+
+    source = run_autonomous_discovery("exponential_decay", seed=73)
+    with pytest.raises(ValueError, match="identical state schemas"):
+        evaluate_model_transfer(source, "damped_oscillator", target_seed=74)
