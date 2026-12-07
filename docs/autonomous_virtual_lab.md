@@ -311,3 +311,14 @@ structure, or Noether currents. A negative result means no candidate was
 found under this finite test, not that no symmetry or conservation law exists.
 These diagnostics operate on the fitted model and synthetic state probes;
 they do not establish a physical law.
+
+
+### Polynomial Hamiltonian-structure audit
+
+The harmonic_oscillator virtual environment provides a known canonical two-state benchmark with position/momentum coordinates and vector field dq/dt = p, dp/dt = -q. It can be passed through the normal autonomous discovery pipeline, so AURORA must infer the equations from generated trajectories rather than receiving the hidden equation as the fitted model.
+
+The audit_discovered_hamiltonian_structure function searches a bounded polynomial family for a candidate scalar invariant H(q,p). It fits the coefficients on one seeded discovery-probe set by minimizing the directional derivative (grad H)·f. A second, independently seeded probe set is held out to evaluate relative energy-rate drift. The audit also estimates phase-space divergence with central finite differences. It reports the candidate polynomial, discovery and audit residuals, divergence, and separate pass/fail diagnostics.
+
+The search is limited to two-state models and polynomial degree 2–6. The default degree is four; probe counts are bounded from 64 to 4096. The candidate is selected on discovery probes only; audit probes do not refit it. Both low energy drift and low divergence are required before the report marks Hamiltonian structure as supported. A damped oscillator is an important negative-control example because dissipation produces nonzero phase-space divergence and energy decay.
+
+This is a numerical structural audit, not a proof of a global Hamiltonian, not unrestricted nonlinear invariant discovery, and not a Noether theorem implementation. The fitted H is a polynomial candidate in the supplied coordinates; finite-region success does not establish that those coordinates are physically canonical. Synthetic oscillator recovery is a software benchmark, not a real-world experiment.
