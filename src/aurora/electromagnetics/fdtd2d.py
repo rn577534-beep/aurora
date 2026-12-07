@@ -88,6 +88,9 @@ class FDTD2DTMzResult:
 def simulate_fdtd_2d_tmz(
     config: FDTD2DTMzConfig,
     *,
+    initial_electric_field: NDArray[np.float64] | None = None,
+    initial_magnetic_x: NDArray[np.float64] | None = None,
+    initial_magnetic_y: NDArray[np.float64] | None = None,
     execution_budget: ExecutionBudget | None = None,
 ) -> FDTD2DTMzResult:
     """Run a 2D TMz Yee simulation with PEC or first-order Mur boundaries.
@@ -115,6 +118,28 @@ def simulate_fdtd_2d_tmz(
     hx = np.zeros((config.steps, config.nx, config.ny - 1), dtype=float)
     hy = np.zeros((config.steps, config.nx - 1, config.ny), dtype=float)
     energy = np.zeros(config.steps + 1, dtype=float)
+    if initial_electric_field is not None:
+        initial_e = np.asarray(initial_electric_field, dtype=float)
+        if initial_e.shape != (config.nx, config.ny) or not np.isfinite(initial_e).all():
+            raise ValueError("initial_electric_field must be finite with shape (nx, ny)")
+        if (
+            np.any(initial_e[0, :] != 0.0) or np.any(initial_e[-1, :] != 0.0)
+            or np.any(initial_e[:, 0] != 0.0) or np.any(initial_e[:, -1] != 0.0)
+        ):
+            raise ValueError("initial electric field must be zero on the outer boundary")
+        ez[0] = initial_e
+    for name, values, shape in (
+        ("initial_magnetic_x", initial_magnetic_x, (config.nx, config.ny - 1)),
+        ("initial_magnetic_y", initial_magnetic_y, (config.nx - 1, config.ny)),
+    ):
+        if values is not None:
+            initial_h = np.asarray(values, dtype=float)
+            if initial_h.shape != shape or not np.isfinite(initial_h).all():
+                raise ValueError(f"{name} must be finite with shape {shape}")
+            if name == "initial_magnetic_x":
+                hx[0] = initial_h
+            else:
+                hy[0] = initial_h
 
     for step in range(config.steps):
         if execution_budget is not None:
