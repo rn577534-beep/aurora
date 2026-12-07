@@ -121,3 +121,44 @@ def test_frozen_model_rejects_wrong_feature_shape_and_non_finite_values(tmp_path
         predict_frozen_linear_model(model, np.ones((2, 2)))
     with pytest.raises(ValueError, match="finite matrix"):
         predict_frozen_linear_model(model, np.asarray([[float("nan")]]))
+
+
+
+def test_frozen_artifact_preserves_sorted_feature_quantity_order(tmp_path):
+    rows = ["z_value,subject_id,a_value,target"]
+    for subject in range(24):
+        for time_value in (0.0, 1.0, 2.0, 3.0):
+            target = 1.0 + 2.0 * time_value + 3.0 * subject
+            rows.append(f"{subject},{subject},{time_value},{target}")
+    data = ("\n".join(rows) + "\n").encode()
+    csv_path = tmp_path / "two-features.csv"
+    csv_path.write_bytes(data)
+    manifest = {
+        "dataset_id": "two-features",
+        "title": "two-features",
+        "source_page": "https://example.org/two-features",
+        "license": "CC BY 4.0",
+        "retrieved_at_utc": "2026-12-07T12:00:00+00:00",
+        "csv_sha256": hashlib.sha256(data).hexdigest(),
+        "row_count": 96,
+        "column_names": ["z_value", "subject_id", "a_value", "target"],
+        "column_units": ["1", "1", "s", "1"],
+        "column_roles": ["feature", "group", "feature", "target"],
+        "column_quantities": ["zeta", "subject", "alpha", "result"],
+        "phenomenon": "synthetic_software_fixture",
+    }
+    manifest_path = tmp_path / "two-features.provenance.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    report = run_provenance_linear_experiment(
+        manifest_path, csv_path, experiment_id="two-feature-order", seed=23
+    )
+    assert report.feature_quantities == ("alpha", "zeta")
+    assert report.coefficients == pytest.approx((2.0, 3.0), abs=1e-8)
+    model = load_frozen_linear_model(
+        save_frozen_linear_model(
+            frozen_model_from_report(report), tmp_path / "two-feature-model.json"
+        )
+    )
+    assert model.feature_quantities == ("alpha", "zeta")
+    assert predict_frozen_linear_model(model, np.asarray([[2.0, 4.0]]))[0] == pytest.approx(17.0)
