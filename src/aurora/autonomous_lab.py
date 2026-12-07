@@ -2207,7 +2207,7 @@ def audit_discovered_hamiltonian_structure(
         h_coefficients *= -1
 
     def energy(states: NDArray[np.float64]) -> NDArray[np.float64]:
-        return gradients(states).sum(axis=2) if False else np.column_stack([
+        return np.column_stack([
             states[:, 0] ** a * states[:, 1] ** b for a, b in exponents
         ]) @ h_coefficients
 
