@@ -166,3 +166,50 @@ def test_model_transfer_rejects_incompatible_state_schema():
     source = run_autonomous_discovery("exponential_decay", seed=73)
     with pytest.raises(ValueError, match="identical state schemas"):
         evaluate_model_transfer(source, "damped_oscillator", target_seed=74)
+
+
+def test_expression_tree_virtual_lab_discovers_and_simulates_coupled_dynamics():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    report = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear",
+        seed=211,
+        training_trajectories=12,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_terms_per_equation=3,
+    )
+    assert report.environment == "coupled_nonlinear"
+    assert len(report.equations) == 2
+    assert all(report.candidate_features_per_equation > 0)
+    assert np.isfinite(report.validation_rollout_rmse)
+    assert np.isfinite(report.final_test_rollout_rmse)
+    assert report.validation_rollout_rmse >= 0
+    assert report.final_test_rollout_rmse >= 0
+    assert all(report.selected_terms)
+    assert "untouched test rollouts" in report.selection_rule
+
+
+def test_expression_tree_virtual_lab_is_reproducible():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    first = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear", seed=212, max_candidates=48
+    )
+    second = run_expression_tree_virtual_discovery(
+        "coupled_nonlinear", seed=212, max_candidates=48
+    )
+    assert first.equations == second.equations
+    assert first.final_test_rollout_rmse == second.final_test_rollout_rmse
+
+
+def test_expression_tree_virtual_lab_rejects_invalid_budget():
+    from aurora.autonomous_lab import run_expression_tree_virtual_discovery
+
+    with pytest.raises(ValueError, match="max_terms_per_equation"):
+        run_expression_tree_virtual_discovery(max_terms_per_equation=0)
+    with pytest.raises(ValueError, match="resource limit"):
+        run_expression_tree_virtual_discovery(
+            duration=10, dt=0.001,
+            training_trajectories=16, validation_trajectories=6, test_trajectories=6,
+        )
