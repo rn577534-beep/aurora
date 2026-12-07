@@ -198,6 +198,16 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
                 [rng.uniform(-1.2, 1.2), rng.uniform(-0.8, 0.8)]
             ),
         )
+    if name == "harmonic_oscillator":
+        return VirtualSystem(
+            name=name,
+            state_names=("position", "momentum"),
+            parameters={"mass": 1.0, "spring_constant": 1.0},
+            rhs=lambda y: np.array([y[1], -y[0]], dtype=float),
+            initial_condition=lambda rng: np.array(
+                [rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0)]
+            ),
+        )
     if name == "sinusoidal_dynamics":
         return VirtualSystem(
             name=name,
@@ -243,7 +253,7 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
             ]),
         )
     raise ValueError(
-        "unknown virtual environment; choose evolved_generated, generated, "
+        "unknown virtual environment; choose evolved_generated, generated, harmonic_oscillator, "
         "exponential_decay, logistic_growth, damped_oscillator, "
         "sinusoidal_dynamics, coupled_nonlinear, or coupled_nonlinear_shifted"
     )
@@ -2061,7 +2071,7 @@ def audit_discovered_model_constraints(
     symmetry_error = float(np.sqrt(np.mean((forward + reverse) ** 2)) / denominator)
     symmetry_ok = symmetry_error <= symmetry_tolerance
 
-    _, singular_values, right_vectors = np.linalg.svd(forward, full_matrices=False)
+    _, _, right_vectors = np.linalg.svd(forward, full_matrices=False)
     if len(report.state_names) == 1:
         invariant_vector = np.asarray([1.0])
         invariant_residual = float(np.linalg.norm(forward @ invariant_vector) / max(np.linalg.norm(forward), 1e-12))
@@ -2100,6 +2110,156 @@ def audit_discovered_model_constraints(
         linear_invariant_relative_drift=invariant_residual,
         linear_invariant_detected=invariant_found,
         interpretation=interpretation,
+    )
+
+
+@dataclass(frozen=True)
+class HamiltonianStructureAuditReport:
+    """Finite-region diagnostics for canonical two-state Hamiltonian structure."""
+
+    environment: str
+    discovery_seed: int
+    audit_seed: int
+    discovery_points: int
+    audit_points: int
+    polynomial_degree: int
+    candidate_hamiltonian_terms: tuple[tuple[int, int], ...]
+    candidate_hamiltonian_coefficients: tuple[float, ...] | None
+    discovery_relative_energy_drift: float
+    audit_relative_energy_drift: float
+    audit_max_relative_energy_drift: float
+    mean_absolute_divergence: float
+    divergence_free: bool
+    energy_conserving: bool
+    hamiltonian_structure_supported: bool
+    interpretation: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def audit_discovered_hamiltonian_structure(
+    report: AutonomousDiscoveryReport,
+    *,
+    discovery_seed: int = 811,
+    audit_seed: int = 812,
+    discovery_points: int = 512,
+    audit_points: int = 512,
+    polynomial_degree: int = 4,
+    divergence_tolerance: float = 0.05,
+    energy_tolerance: float = 0.02,
+) -> HamiltonianStructureAuditReport:
+    """Search for a polynomial first integral and test 2D Hamiltonian diagnostics.
+
+    A candidate H(q,p) is fitted only on discovery probes by minimizing
+    grad(H)·f. Its energy drift and vector-field divergence are checked on
+    independently seeded audit probes. This is a finite polynomial search,
+    not unrestricted Hamiltonian or Noether-law discovery.
+    """
+    if not isinstance(report, AutonomousDiscoveryReport):
+        raise TypeError("report must be an AutonomousDiscoveryReport")
+    if any(not isinstance(value, int) or isinstance(value, bool)
+           for value in (discovery_seed, audit_seed)):
+        raise ValueError("discovery_seed and audit_seed must be integers")
+    if discovery_seed == audit_seed:
+        raise ValueError("discovery_seed and audit_seed must differ")
+    for name, value in (("discovery_points", discovery_points), ("audit_points", audit_points)):
+        if not isinstance(value, int) or isinstance(value, bool) or not 64 <= value <= 4096:
+            raise ValueError(f"{name} must be an integer from 64 through 4096")
+    if not isinstance(polynomial_degree, int) or isinstance(polynomial_degree, bool) or not 2 <= polynomial_degree <= 6:
+        raise ValueError("polynomial_degree must be an integer from 2 through 6")
+    if (not np.isfinite(divergence_tolerance) or not 0 < divergence_tolerance <= 1
+            or not np.isfinite(energy_tolerance) or not 0 < energy_tolerance <= 1):
+        raise ValueError("audit tolerances must be finite and in (0, 1]")
+    if len(report.state_names) != 2:
+        raise ValueError("Hamiltonian structure audit currently requires exactly two states")
+    terms = tuple(FeatureTerm(kind, tuple(indices)) for kind, indices in report.selected_term_specs)
+    coefficients = np.asarray(report.selected_coefficients, dtype=float)
+    if not terms or coefficients.shape != (len(terms), 2) or not np.isfinite(coefficients).all():
+        raise ValueError("report contains invalid selected model coefficients")
+    rhs = _make_rhs(coefficients, terms)
+
+    exponents = tuple(
+        (i, total - i)
+        for total in range(1, polynomial_degree + 1)
+        for i in range(total, -1, -1)
+    )
+    def gradients(states: NDArray[np.float64]) -> NDArray[np.float64]:
+        result = np.zeros((len(states), len(exponents), 2), dtype=float)
+        for column, (a, b) in enumerate(exponents):
+            if a:
+                result[:, column, 0] = a * states[:, 0] ** (a - 1) * states[:, 1] ** b
+            if b:
+                result[:, column, 1] = b * states[:, 0] ** a * states[:, 1] ** (b - 1)
+        return result
+
+    discovery_rng = np.random.default_rng(np.random.SeedSequence([discovery_seed, 191]))
+    audit_rng = np.random.default_rng(np.random.SeedSequence([audit_seed, 193]))
+    discovery_states = discovery_rng.uniform(-1.0, 1.0, size=(discovery_points, 2))
+    audit_states = audit_rng.uniform(-1.0, 1.0, size=(audit_points, 2))
+    discovery_flow = np.vstack([rhs(state) for state in discovery_states])
+    audit_flow = np.vstack([rhs(state) for state in audit_states])
+    discovery_design = np.einsum("nkd,nd->nk", gradients(discovery_states), discovery_flow)
+    _, _, right_vectors = np.linalg.svd(discovery_design, full_matrices=False)
+    h_coefficients = right_vectors[-1].copy()
+    pivot = int(np.argmax(np.abs(h_coefficients)))
+    if h_coefficients[pivot] < 0:
+        h_coefficients *= -1
+
+    def energy(states: NDArray[np.float64]) -> NDArray[np.float64]:
+        return gradients(states).sum(axis=2) if False else np.column_stack([
+            states[:, 0] ** a * states[:, 1] ** b for a, b in exponents
+        ]) @ h_coefficients
+
+    def relative_drift(states: NDArray[np.float64], flow: NDArray[np.float64]) -> float:
+        directional = np.einsum("nkd,k->nd", gradients(states), h_coefficients)
+        rates = np.sum(directional * flow, axis=1)
+        energy_values = energy(states)
+        scale = max(float(np.std(energy_values)), 1e-12)
+        return float(np.sqrt(np.mean(rates**2)) / scale)
+
+    audit_energy = energy(audit_states)
+    audit_scale = max(float(np.std(audit_energy)), 1e-12)
+    audit_drift = relative_drift(audit_states, audit_flow)
+    discovery_drift = relative_drift(discovery_states, discovery_flow)
+    epsilon = 1e-5
+    q_plus = audit_states.copy(); q_plus[:, 0] += epsilon
+    q_minus = audit_states.copy(); q_minus[:, 0] -= epsilon
+    p_plus = audit_states.copy(); p_plus[:, 1] += epsilon
+    p_minus = audit_states.copy(); p_minus[:, 1] -= epsilon
+    divergence = (
+        (np.asarray([rhs(x)[0] for x in q_plus]) - np.asarray([rhs(x)[0] for x in q_minus])) / (2 * epsilon)
+        + (np.asarray([rhs(x)[1] for x in p_plus]) - np.asarray([rhs(x)[1] for x in p_minus])) / (2 * epsilon)
+    )
+    mean_divergence = float(np.mean(np.abs(divergence)))
+    divergence_ok = mean_divergence <= divergence_tolerance
+    energy_ok = audit_drift <= energy_tolerance and audit_scale > 1e-10
+    supported = divergence_ok and energy_ok
+    return HamiltonianStructureAuditReport(
+        environment=report.environment,
+        discovery_seed=discovery_seed,
+        audit_seed=audit_seed,
+        discovery_points=discovery_points,
+        audit_points=audit_points,
+        polynomial_degree=polynomial_degree,
+        candidate_hamiltonian_terms=exponents,
+        candidate_hamiltonian_coefficients=tuple(float(v) for v in h_coefficients),
+        discovery_relative_energy_drift=discovery_drift,
+        audit_relative_energy_drift=audit_drift,
+        audit_max_relative_energy_drift=float(np.max(np.abs(
+            np.einsum("nkd,k->nd", gradients(audit_states), h_coefficients) * audit_flow
+        ).sum(axis=1)) / audit_scale),
+        mean_absolute_divergence=mean_divergence,
+        divergence_free=divergence_ok,
+        energy_conserving=energy_ok,
+        hamiltonian_structure_supported=supported,
+        interpretation=(
+            "A polynomial candidate H was fitted on discovery probes by minimizing grad(H)·f; coefficients were not refitted on audit probes.",
+            "The independent audit checks energy-rate residual and phase-space divergence. Both are necessary diagnostics for canonical two-state Hamiltonian flow.",
+            "Finite polynomial degree, finite probe regions, and numerical thresholds can miss valid structures or admit approximate false positives.",
+            "A two-dimensional divergence-free vector field has a local stream-function representation under regularity assumptions; this audit does not establish a global physical Hamiltonian or Noether symmetry.",
+            "All results concern the frozen discovered model and synthetic numerical probes, not experimental measurements.",
+        ),
     )
 
 
