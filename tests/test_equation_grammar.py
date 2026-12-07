@@ -156,3 +156,8 @@ def test_structural_mutation_budget_is_bounded():
         search_equation_candidates(
             states, -states, ("x",), structural_mutation_rounds=9
         )
+
+
+def test_feature_library_enforces_state_dimension_budget():
+    with pytest.raises(ValueError, match="state_count"):
+        build_feature_library(9, 2)
