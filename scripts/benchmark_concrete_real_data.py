@@ -46,16 +46,19 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 10) -> di
         elif group_count != observed_groups:
             raise RuntimeError("ingredient recipe group count changed between repeats")
         baselines = _baseline_scores(features, target, train, test, target_unit="mpa")
+        polynomial_rows = np.concatenate((train, test))
+        polynomial_train = np.arange(train.size, dtype=np.int64)
+        polynomial_test = np.arange(train.size, polynomial_rows.size, dtype=np.int64)
         discovered = SparsePolynomialDiscovery(
             degree=2, threshold=1e-7, random_state=seed
         ).discover(
-            features,
-            target,
+            features[polynomial_rows],
+            target[polynomial_rows],
             feature_names=(
                 "cement", "blast_furnace_slag", "fly_ash", "water",
-                "superplasticizer", "coarse_aggregate", "fine_aggregate", "age_days",
+                "superplasticizer", "coarse_aggregate", "fine_aggregate", "age_days"
             ),
-            split_indices=(train, test),
+            split_indices=(polynomial_train, polynomial_test),
         )
         x_mean = np.mean(features[train], axis=0)
         x_scale = np.std(features[train], axis=0)
