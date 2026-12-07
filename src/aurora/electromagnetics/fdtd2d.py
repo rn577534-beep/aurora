@@ -122,11 +122,11 @@ def simulate_fdtd_2d_tmz(
         initial_e = np.asarray(initial_electric_field, dtype=float)
         if initial_e.shape != (config.nx, config.ny) or not np.isfinite(initial_e).all():
             raise ValueError("initial_electric_field must be finite with shape (nx, ny)")
-        if (
+        if config.boundary_condition == "pec" and (
             np.any(initial_e[0, :] != 0.0) or np.any(initial_e[-1, :] != 0.0)
             or np.any(initial_e[:, 0] != 0.0) or np.any(initial_e[:, -1] != 0.0)
         ):
-            raise ValueError("initial electric field must be zero on the outer boundary")
+            raise ValueError("initial electric field must be zero on PEC boundaries")
         ez[0] = initial_e
     for name, values, shape in (
         ("initial_magnetic_x", initial_magnetic_x, (config.nx, config.ny - 1)),
