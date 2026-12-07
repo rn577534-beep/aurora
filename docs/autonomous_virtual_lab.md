@@ -137,7 +137,7 @@ search initialized by least squares. The returned training RMSE is a fitting
 diagnostic only. A caller must use separate validation observations for
 candidate selection and a final untouched test set for reporting.
 
-The module also infers SI dimensions recursively: addition requires equal
+The module now also exposes `discover_expression_tree`, which fits constants on training data, ranks trees on a separate validation split, and evaluates only the selected tree on an untouched test split. It records per-candidate validation error and the final held-out test error. Split schemas and finite values are checked before the search begins. The module also infers SI dimensions recursively: addition requires equal
 dimensions, multiplication composes dimensions, and trigonometric/hyperbolic
 and exponential transforms require dimensionless arguments. This module is
 currently an experimental discovery primitive; the main autonomous virtual
