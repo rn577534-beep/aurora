@@ -376,6 +376,8 @@ def test_autonomous_discovery_runs_on_generated_ast_environment():
     )
     assert report.environment == "evolved_generated_seed_904"
     assert report.state_names == ("x", "y")
+    assert report.environment_parameters["generator_seed"] == 904.0
+    assert report.environment_parameters["nonlinear_argument"] == "(x*y)"
     assert report.selected_equations
     assert np.isfinite(report.final_test_rollout_rmse)
     assert report.final_test_rollout_rmse >= 0
