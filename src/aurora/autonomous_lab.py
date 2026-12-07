@@ -47,7 +47,7 @@ def _conditional_bootstrap_interval(values: list[float]) -> tuple[float, float] 
 class VirtualSystem:
     name: str
     state_names: tuple[str, ...]
-    parameters: dict[str, float]
+    parameters: dict[str, float | str]
     rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     initial_condition: Callable[[np.random.Generator], NDArray[np.float64]]
 
@@ -73,6 +73,7 @@ class AutonomousDiscoveryReport:
     environment: str
     seed: int
     state_names: tuple[str, ...]
+    environment_parameters: dict[str, float | str]
     generated_trajectories: dict[str, int]
     candidate_trials: tuple[ModelTrial, ...]
     finalist_search_ids: tuple[str, ...]
@@ -761,6 +762,7 @@ def run_autonomous_discovery(
         environment=system.name,
         seed=seed,
         state_names=system.state_names,
+        environment_parameters=dict(system.parameters),
         generated_trajectories={
             "training": training_trajectories,
             "validation": validation_trajectories,
