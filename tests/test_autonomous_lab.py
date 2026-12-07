@@ -679,3 +679,77 @@ def test_designed_environment_suite_rejects_unsupported_schema_and_bounds():
         evaluate_model_across_designed_environments(
             coupled, design_seed=1913, dynamics_scale_range=(0.0, 1.0)
         )
+
+
+def test_adversarial_environment_search_is_deterministic_and_audits_winner():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        search_adversarial_environments,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=2020,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    first = search_adversarial_environments(
+        source,
+        search_seed=2021,
+        candidates_per_round=2,
+        rounds=2,
+        probe_trajectories=3,
+    )
+    repeated = search_adversarial_environments(
+        source,
+        search_seed=2021,
+        candidates_per_round=2,
+        rounds=2,
+        probe_trajectories=3,
+    )
+    assert first.trials == repeated.trials
+    assert first.independent_audit == repeated.independent_audit
+    assert len(first.trials) == 4
+    assert first.candidate_budget == 4
+    assert len(first.round_best_environment_names) == 2
+    assert first.worst_environment == max(
+        first.trials, key=lambda item: item.worst_trajectory_rmse
+    )
+    assert first.independent_audit.environment_seed not in {
+        item.environment_seed for item in first.trials
+    }
+    assert first.objective.startswith("maximize worst_trajectory_rmse")
+
+
+def test_adversarial_environment_search_enforces_budgets_and_bounds():
+    from aurora.autonomous_lab import (
+        run_expression_tree_virtual_discovery,
+        search_adversarial_environments,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=2030,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="candidates_per_round"):
+        search_adversarial_environments(
+            source, search_seed=2031, candidates_per_round=9
+        )
+    with pytest.raises(ValueError, match="rounds"):
+        search_adversarial_environments(source, search_seed=2031, rounds=6)
+    with pytest.raises(ValueError, match="dynamics_scale_bounds"):
+        search_adversarial_environments(
+            source, search_seed=2031, dynamics_scale_bounds=(0.0, 1.0)
+        )
