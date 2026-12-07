@@ -106,7 +106,6 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
     initial_e = np.exp(
         -0.5 * ((initial_projection - center_projection) / width) ** 2
     )
-    x_h = (np.arange(nx) - 0.5) * dx
     y_h = (np.arange(ny - 1) + 0.5) * dy
     xx_hx, yy_hx = np.meshgrid(x, y_h, indexing="ij")
     hx_projection = (xx_hx + yy_hx) * direction + speed * dt / 2
@@ -115,7 +114,7 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
         -0.5 * ((hx_projection - center_projection) / width) ** 2
     ) / eta
     x_hy = (np.arange(nx - 1) + 0.5) * dx
-    yy_hy, xx_hy = np.meshgrid(y, x_hy, indexing="ij")
+    xx_hy, yy_hy = np.meshgrid(x_hy, y, indexing="ij")
     hy_projection = (xx_hy + yy_hy) * direction + speed * dt / 2
     initial_hy = -direction * np.exp(
         -0.5 * ((hy_projection - center_projection) / width) ** 2
