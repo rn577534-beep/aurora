@@ -157,3 +157,22 @@ trajectory count, rollout RMSE, and any divergence/non-finite failure reason.
 A changed parameter seed is a useful robustness check, but it remains a
 simulator-to-simulator experiment; it is not laboratory replication or proof
 of physical generalization.
+
+
+## Integrated multi-term expression-tree virtual discovery
+
+`run_expression_tree_virtual_discovery` now connects the symbolic tree
+grammar to the autonomous virtual experiment loop. The new
+`coupled_nonlinear` environment has two interacting state variables and
+nonlinear cross-state terms. AURORA generates its own train, validation, and
+test trajectories, searches a sparse multi-term expression basis separately
+for each state derivative, fits coefficients on training data, chooses basis
+size using validation derivative error, assembles the discovered vector
+field, and runs that field through RK4. Validation and untouched test rollout
+errors are both reported.
+
+The basis search uses greedy residual-correlation to add terms and jointly
+refits coefficients by least squares. This is a practical bounded symbolic
+regression strategy, not exhaustive search. The current integrated tree path
+does not yet enforce SI dimensions; use the existing SI-aware feature grammar
+for dimension-constrained experiments until that limitation is addressed.
