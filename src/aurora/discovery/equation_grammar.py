@@ -69,6 +69,13 @@ def build_feature_library(
             for index in range(state_count)
             for kind in _NONLINEAR_TRANSFORMS
         )
+        # Compositional nonlinear features add a bounded second layer to the
+        # grammar without permitting arbitrary executable expression trees.
+        terms.extend(
+            FeatureTerm(kind, pair)
+            for pair in combinations_with_replacement(range(state_count), 2)
+            for kind in ("sin_product", "tanh_product", "exp_neg_product_square")
+        )
     return tuple(terms)
 
 
@@ -98,6 +105,13 @@ def evaluate_features(
                 column = np.log1p(np.square(x))
             elif term.kind == "rational_saturating":
                 column = x / (1.0 + np.square(x))
+            elif term.kind == "sin_product":
+                column = np.sin(states[:, term.indices[0]] * states[:, term.indices[1]])
+            elif term.kind == "tanh_product":
+                column = np.tanh(states[:, term.indices[0]] * states[:, term.indices[1]])
+            elif term.kind == "exp_neg_product_square":
+                product = states[:, term.indices[0]] * states[:, term.indices[1]]
+                column = np.exp(-np.square(product))
             else:
                 raise ValueError(f"unsupported feature kind: {term.kind}")
         columns.append(np.asarray(column, dtype=float))
@@ -161,10 +175,12 @@ def search_equation_candidates(
             for index in term.indices:
                 result = result * state_dimensions[state_names[index]]
             return result
-        argument = state_dimensions[state_names[term.indices[0]]]
+        argument = Dimension.dimensionless()
+        for index in term.indices:
+            argument = argument * state_dimensions[state_names[index]]
         if argument != Dimension.dimensionless():
             raise ValueError(
-                f"{term.kind} argument {state_names[term.indices[0]]} must be dimensionless"
+                f"{term.kind} argument must be dimensionless; got {argument.exponents}"
             )
         return Dimension.dimensionless()
 
@@ -179,7 +195,7 @@ def search_equation_candidates(
             term for term in library
             if state_dimensions is None
             or term.kind in {"constant", "polynomial"}
-            or state_dimensions[state_names[term.indices[0]]] == Dimension.dimensionless()
+            or term_dimension(term) == Dimension.dimensionless()
         )
         design = evaluate_features(states, allowed_terms)
         norms = np.linalg.norm(design, axis=0)
