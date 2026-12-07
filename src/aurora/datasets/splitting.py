@@ -123,18 +123,44 @@ def split_rows_by_provenance(
             "no group/identifier columns declared; refusing a potentially leaky random row split"
         )
 
-    groups: dict[str, list[int]] = {}
+    row_parents: list[int] = []
+    key_owners: dict[tuple[str, str], int] = {}
+
+    def find_row(index: int) -> int:
+        while row_parents[index] != index:
+            row_parents[index] = row_parents[row_parents[index]]
+            index = row_parents[index]
+        return index
+
+    def union_rows(left: int, right: int) -> None:
+        root_left, root_right = find_row(left), find_row(right)
+        if root_left != root_right:
+            row_parents[max(root_left, root_right)] = min(root_left, root_right)
+
+    quantities = payload.get("column_quantities", names)
+    if not isinstance(quantities, list) or len(quantities) != len(names):
+        raise ValueError("column_quantities must align with column_names for group splitting")
+    quantity_by_column = dict(zip(names, quantities, strict=True))
     with Path(data_path).open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
         for row_index, row in enumerate(reader):
-            values = [row.get(column, "").strip() for column in group_columns]
-            if any(not value for value in values):
-                raise ValueError(
-                    f"missing group/identifier value at data row {row_index}; "
-                    "cannot guarantee group-disjoint partitions"
-                )
-            key = json.dumps(values, ensure_ascii=False, separators=(",", ":"))
-            groups.setdefault(key, []).append(row_index)
+            row_parents.append(row_index)
+            for column in group_columns:
+                value = row.get(column, "").strip()
+                if not value:
+                    raise ValueError(
+                        f"missing group/identifier value at data row {row_index}; "
+                        "cannot guarantee group-disjoint partitions"
+                    )
+                key = (str(quantity_by_column[column]), value)
+                if key in key_owners:
+                    union_rows(row_index, key_owners[key])
+                else:
+                    key_owners[key] = row_index
+
+    groups: dict[str, list[int]] = {}
+    for row_index in range(len(row_parents)):
+        groups.setdefault(str(find_row(row_index)), []).append(row_index)
 
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     assigned = _assign_groups(groups, fractions, seed)
