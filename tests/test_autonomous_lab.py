@@ -1041,3 +1041,81 @@ def test_nonlinear_hamiltonian_discovery_recovers_quartic_energy():
     assert audit.divergence_free
     assert audit.energy_conserving
     assert audit.hamiltonian_structure_supported
+
+
+
+def test_polynomial_invariant_space_reports_nullity_and_functional_rank():
+    from aurora.autonomous_lab import (
+        analyze_polynomial_invariant_space,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "harmonic_oscillator",
+        seed=3301,
+        duration=1.0,
+        training_trajectories=10,
+        validation_trajectories=4,
+        test_trajectories=4,
+        max_degree=2,
+        population_size=6,
+        evolution_generations=0,
+    )
+    result = analyze_polynomial_invariant_space(
+        discovered,
+        discovery_seed=3302,
+        audit_seed=3303,
+        discovery_points=256,
+        audit_points=256,
+        polynomial_degree=4,
+        relative_rank_tolerance=1e-3,
+    )
+    repeated = analyze_polynomial_invariant_space(
+        discovered,
+        discovery_seed=3302,
+        audit_seed=3303,
+        discovery_points=256,
+        audit_points=256,
+        polynomial_degree=4,
+        relative_rank_tolerance=1e-3,
+    )
+    assert result == repeated
+    assert result.coefficient_nullity >= 1
+    assert result.functional_independence_rank == 1
+    assert len(result.invariant_basis_coefficients) == result.coefficient_nullity
+    assert len(result.audit_relative_drift) == result.coefficient_nullity
+    assert all(np.isfinite(value) for value in result.audit_relative_drift)
+
+
+def test_polynomial_invariant_space_rejects_invalid_dimension_and_tolerance():
+    from aurora.autonomous_lab import (
+        analyze_polynomial_invariant_space,
+        run_autonomous_discovery,
+    )
+
+    scalar = run_autonomous_discovery(
+        "exponential_decay",
+        seed=3311,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="exactly two states"):
+        analyze_polynomial_invariant_space(scalar)
+    oscillator = run_autonomous_discovery(
+        "harmonic_oscillator",
+        seed=3312,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_degree=2,
+        population_size=4,
+        evolution_generations=0,
+    )
+    with pytest.raises(ValueError, match="relative_rank_tolerance"):
+        analyze_polynomial_invariant_space(oscillator, relative_rank_tolerance=0.5)
