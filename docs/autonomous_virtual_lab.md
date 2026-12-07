@@ -63,6 +63,23 @@ but it remains a constrained two-state generator over a small grammar. It
 does not yet invent arbitrary state counts, discover new operator families,
 or establish that generated equations describe physical systems.
 
+### Replicated discovery across generated environments
+
+`run_generated_expression_ensemble` runs the structural expression-tree
+discovery path independently on 2–12 seeded `evolved_generated` systems.
+Each system has a distinct generator seed and separately sampled training,
+validation, and held-out test trajectories. The ensemble report summarizes
+median and worst held-out rollout RMSE and counts how often exact canonical
+terms recur in each state equation.
+
+These recurrence counts are descriptive stability evidence within the
+generator's bounded grammar. They are not probabilities that a term is true,
+proof of a universal law, or evidence of transfer to nature. All systems
+share the same two-state generator family, so the ensemble does not test
+arbitrary physical regimes. The report preserves each run separately so
+successful and poor recoveries remain visible rather than being hidden by
+the median.
+
 ## Trajectory-cluster bootstrap and structure stability
 
 The expression-tree report supports a trajectory-level bootstrap. Instead of
