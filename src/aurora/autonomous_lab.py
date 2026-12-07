@@ -32,6 +32,17 @@ from aurora.discovery.expression_tree import (
 )
 
 
+def _conditional_bootstrap_interval(values: list[float]) -> tuple[float, float] | None:
+    """Return a percentile interval only when conditional samples exist."""
+    if not values:
+        return None
+    samples = np.asarray(values, dtype=float)
+    if not np.isfinite(samples).all():
+        raise ValueError("bootstrap coefficient samples must be finite")
+    lower, upper = np.quantile(samples, [0.025, 0.975])
+    return float(lower), float(upper)
+
+
 @dataclass(frozen=True)
 class VirtualSystem:
     name: str
@@ -996,15 +1007,9 @@ def run_expression_tree_virtual_discovery(
             selected_names, fit.coefficients, strict=True
         ):
             observed = bootstrap_coefficients[name]
-            if observed:
-                lower, upper = np.quantile(observed, [0.025, 0.975])
-            else:
-                # A term absent in every replicate has no estimable conditional
-                # interval. None prevents the point estimate being misreported
-                # as an uncertainty interval.
-                intervals.append(None)
-                continue
-            intervals.append((float(lower), float(upper)))
+            # Missing conditional samples are represented explicitly,
+            # never replaced with a degenerate point-estimate interval.
+            intervals.append(_conditional_bootstrap_interval(observed))
         frequencies = [
             (name, count / bootstrap_repetitions)
             for name, count in selection_counts.items()
