@@ -205,3 +205,59 @@ def test_tmz_plane_wave_error_decreases_under_grid_refinement():
     fine = _plane_wave_translation_error(5e-4)
     assert medium < coarse
     assert fine < medium
+
+def _normal_incidence_reflection_ratio(boundary_condition):
+    """Measure the returned pulse at a probe for a source-free 1D-in-2D case."""
+    from aurora.electromagnetics.fdtd1d import EPSILON_0, MU_0
+
+    dx = dy = 1e-3
+    speed = 299_792_458.0
+    dt = 0.35 * dx / speed
+    nx, ny = 161, 9
+    center_x = 0.04
+    probe_i = 110
+    probe_j = ny // 2
+    width = 0.008
+    boundary_x = (nx - 1) * dx
+    probe_x = probe_i * dx
+    incident_time = (probe_x - center_x) / speed
+    reflected_time = (2 * boundary_x - center_x - probe_x) / speed
+    half_window = 2.0 * width / speed
+    end_time = reflected_time + half_window
+    steps = int(np.ceil(end_time / dt)) + 2
+
+    x = np.arange(nx) * dx
+    initial_profile = np.exp(-0.5 * ((x - center_x) / width) ** 2)
+    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
+    x_h = (np.arange(nx - 1) + 0.5) * dx
+    impedance = np.sqrt(MU_0 / EPSILON_0)
+    hy_profile = -np.exp(
+        -0.5 * ((x_h + speed * dt / 2 - center_x) / width) ** 2
+    ) / impedance
+    initial_hy = np.repeat(hy_profile[:, None], ny, axis=1)
+
+    config = FDTD2DTMzConfig(
+        nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
+        source_i=nx // 2, source_j=probe_j, source_amplitude=0.0,
+        source_center_time=0.0, source_width=2 * dt,
+        boundary_condition=boundary_condition,
+    )
+    result = simulate_fdtd_2d_tmz(
+        config, initial_electric_field=initial_e, initial_magnetic_y=initial_hy
+    )
+    signal = result.electric_z[:, probe_i, probe_j]
+    times = result.time_electric
+    incident = np.abs(signal[np.abs(times - incident_time) <= half_window])
+    reflected = np.abs(signal[np.abs(times - reflected_time) <= half_window])
+    assert incident.size and reflected.size
+    return float(np.max(reflected) / np.max(incident))
+
+
+def test_tmz_normal_incidence_mur1_reflects_less_than_pec():
+    mur_ratio = _normal_incidence_reflection_ratio("mur1")
+    pec_ratio = _normal_incidence_reflection_ratio("pec")
+    assert np.isfinite(mur_ratio)
+    assert np.isfinite(pec_ratio)
+    assert mur_ratio < pec_ratio
+    assert pec_ratio > 0.5
+
