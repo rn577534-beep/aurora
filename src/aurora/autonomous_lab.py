@@ -932,6 +932,7 @@ def run_expression_tree_virtual_discovery(
     max_candidates: int = 96,
     bootstrap_repetitions: int = 50,
     state_dimensions: dict[str, Dimension] | None = None,
+    priority_features_by_equation: tuple[tuple[Expression, ...], ...] | None = None,
 ) -> AutonomousTreeDiscoveryReport:
     """Discover multi-term expression-tree ODEs and test them in simulation.
 
@@ -993,6 +994,18 @@ def run_expression_tree_virtual_discovery(
     validation_initial = tuple(trajectory[0].copy() for trajectory in validation_trajectories_data)
     test_initial = tuple(trajectory[0].copy() for trajectory in test_trajectories_data)
 
+    if priority_features_by_equation is not None and (
+        not isinstance(priority_features_by_equation, tuple)
+        or len(priority_features_by_equation) != len(system.state_names)
+        or any(not isinstance(items, tuple) for items in priority_features_by_equation)
+    ):
+        raise ValueError("priority_features_by_equation must contain one feature tuple per state")
+    priority_features = (
+        priority_features_by_equation
+        if priority_features_by_equation is not None
+        else tuple(() for _ in system.state_names)
+    )
+
     fits: list[ExpressionBasisFit] = []
     for output_index in range(len(system.state_names)):
         fits.append(discover_expression_basis(
@@ -1009,6 +1022,7 @@ def run_expression_tree_virtual_discovery(
                 derivative_dimensions[output_index]
                 if derivative_dimensions is not None else None
             ),
+            priority_features=priority_features[output_index],
         ))
 
     coefficient_intervals = []
@@ -1051,6 +1065,7 @@ def run_expression_tree_virtual_discovery(
                     derivative_dimensions[output_index]
                     if derivative_dimensions is not None else None
                 ),
+                priority_features=priority_features[output_index],
             )
             replicate = {
                 feature.canonical(): coefficient
