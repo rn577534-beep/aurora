@@ -336,3 +336,46 @@ def test_conditional_bootstrap_interval_marks_missing_samples_unavailable():
     assert interval[0] <= interval[1]
     with pytest.raises(ValueError, match="must be finite"):
         _conditional_bootstrap_interval([1.0, float("nan")])
+
+
+def test_seeded_ast_environment_generator_is_reproducible_and_bounded():
+    from aurora.autonomous_lab import _system
+
+    first = _system("evolved_generated", seed=901)
+    repeated = _system("evolved_generated", seed=901)
+    changed = _system("evolved_generated", seed=902)
+    assert first.name == repeated.name
+    assert first.parameters == repeated.parameters
+    assert first.parameters != changed.parameters
+    assert first.state_names == ("x", "y")
+    assert first.parameters["nonlinear_x_operator"] in {"sin", "tanh", "exp_neg_square"}
+    assert first.parameters["nonlinear_y_operator"] in {"sin", "tanh", "exp_neg_square"}
+    assert first.parameters["nonlinear_x_operator"] != first.parameters["nonlinear_y_operator"]
+    assert 0.35 <= first.parameters["damping_x"] <= 0.65
+    assert 0.35 <= first.parameters["damping_y"] <= 0.65
+    assert 0.025 <= first.parameters["nonlinear_x_amplitude"] <= 0.075
+    assert 0.025 <= first.parameters["nonlinear_y_amplitude"] <= 0.075
+    state = np.asarray([0.3, -0.2])
+    assert np.allclose(first.rhs(state), repeated.rhs(state))
+    assert np.isfinite(first.rhs(state)).all()
+    initial = first.initial_condition(np.random.default_rng(903))
+    assert initial.shape == (2,)
+    assert np.all(np.abs(initial) <= 0.8)
+
+
+def test_autonomous_discovery_runs_on_generated_ast_environment():
+    report = run_autonomous_discovery(
+        "evolved_generated",
+        seed=904,
+        duration=1.0,
+        training_trajectories=8,
+        validation_trajectories=3,
+        test_trajectories=3,
+        population_size=8,
+        evolution_generations=1,
+    )
+    assert report.environment == "evolved_generated_seed_904"
+    assert report.state_names == ("x", "y")
+    assert report.selected_equations
+    assert np.isfinite(report.final_test_rollout_rmse)
+    assert report.final_test_rollout_rmse >= 0
