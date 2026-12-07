@@ -16,6 +16,8 @@ def test_feature_library_contains_polynomial_and_trigonometric_terms():
     assert ("polynomial", (0, 1)) in labels
     assert ("sin", (0,)) in labels
     assert ("cos", (1,)) in labels
+    assert ("sin_product", (0, 1)) in labels
+    assert ("tanh_product", (1, 1)) in labels
 
 
 def test_feature_evaluation_is_finite_and_matches_allowlisted_functions():
@@ -169,3 +171,34 @@ def test_structural_mutation_budget_is_bounded():
 def test_feature_library_enforces_state_dimension_budget():
     with pytest.raises(ValueError, match="state_count"):
         build_feature_library(9, 2)
+
+
+def test_compositional_features_evaluate_pairwise_state_products():
+    states = np.array([[0.5, 2.0], [-1.0, 0.25]])
+    terms = build_feature_library(2, 1)
+    matrix = evaluate_features(states, terms)
+    positions = {term.kind: index for index, term in enumerate(terms) if term.kind == "sin_product"}
+    assert np.allclose(matrix[:, positions["sin_product"]], np.sin(states[:, 0] * states[:, 1]))
+
+
+def test_si_constraints_admit_composite_transform_only_for_dimensionless_product():
+    states = np.linspace(0.1, 1.0, 40).reshape(-1, 1)
+    length = Dimension.base("length")
+    inverse_length = length ** -1
+    candidates = search_equation_candidates(
+        states, -states, ("x",), max_degree=1,
+        state_dimensions={"x": length},
+    )
+    assert all(
+        term.kind not in {"sin_product", "tanh_product", "exp_neg_product_square"}
+        for candidate in candidates for term in candidate.terms
+    )
+    # Two states whose dimensions cancel are tested in the 2D grammar.
+    states_2d = np.column_stack([states[:, 0], states[:, 0]])
+    dimensions = {"x": length, "y": inverse_length}
+    candidates_2d = search_equation_candidates(
+        states_2d, np.column_stack([-states[:, 0], states[:, 0]]), ("x", "y"),
+        max_degree=1, state_dimensions=dimensions,
+    )
+    admitted = {term.kind for item in candidates_2d for term in item.terms}
+    assert "sin_product" in admitted
