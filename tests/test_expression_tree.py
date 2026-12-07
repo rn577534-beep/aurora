@@ -118,3 +118,33 @@ def test_tree_discovery_rejects_mismatched_split_schema():
             np.ones((5, 2)), np.ones(5),
             np.ones((5, 1)), np.ones(5),
         )
+
+
+def test_sparse_expression_basis_recovers_two_term_relationship():
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    train = np.linspace(-1.0, 1.0, 180).reshape(-1, 1)
+    validation = np.linspace(-0.95, 0.95, 90).reshape(-1, 1)
+    train_target = -0.4 * train[:, 0] + 0.7 * np.sin(train[:, 0])
+    validation_target = -0.4 * validation[:, 0] + 0.7 * np.sin(validation[:, 0])
+    fit = discover_expression_basis(
+        train, train_target, validation, validation_target, max_terms=3
+    )
+    prediction = sum(
+        coefficient * evaluate_expression(feature, validation)
+        for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+    )
+    assert fit.validation_rmse < 1e-6
+    assert np.sqrt(np.mean((validation_target - prediction) ** 2)) < 1e-6
+    assert len(fit.features) <= 3
+
+
+def test_sparse_expression_basis_never_accepts_test_split():
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    train = np.linspace(-1.0, 1.0, 40).reshape(-1, 1)
+    validation = np.linspace(-0.8, 0.8, 20).reshape(-1, 1)
+    with pytest.raises(ValueError, match="schema-aligned"):
+        discover_expression_basis(
+            train, np.ones(40), validation, np.ones(19)
+        )
