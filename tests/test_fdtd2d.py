@@ -228,6 +228,7 @@ def _normal_incidence_reflection_ratio(boundary_condition):
 
     x = np.arange(nx) * dx
     initial_profile = np.exp(-0.5 * ((x - center_x) / width) ** 2)
+    initial_profile[[0, -1]] = 0.0  # PEC-compatible endpoint values
     y_profile = np.sin(np.pi * np.arange(ny) / (ny - 1))
     initial_e = initial_profile[:, None] * y_profile[None, :]
     x_h = (np.arange(nx - 1) + 0.5) * dx
