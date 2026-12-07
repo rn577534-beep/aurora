@@ -145,3 +145,15 @@ lab still selects its integrated candidates using the existing feature-grammar
 and rollout-evaluation path. The expression-tree primitive is not yet an
 end-to-end replacement for that loop, and its coordinate search does not
 guarantee a global optimum.
+
+
+## No-refit transfer between virtual environments
+
+The discovery report now retains the selected feature specification and
+coefficient matrix. `evaluate_model_transfer` can apply that exact equation
+to a separately seeded virtual environment with the same state schema.
+Target coefficients are not refitted or tuned. The report records target seed,
+trajectory count, rollout RMSE, and any divergence/non-finite failure reason.
+A changed parameter seed is a useful robustness check, but it remains a
+simulator-to-simulator experiment; it is not laboratory replication or proof
+of physical generalization.
