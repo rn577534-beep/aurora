@@ -205,3 +205,25 @@ homogeneous case. It is not an absolute reflection-coefficient calibration,
 frequency sweep, oblique-incidence test, or PML validation; the finite pulse
 bandwidth and time-window measurement also limit interpretation.
 
+## Solver runtime and memory scaling
+
+Run the reproducible FDTD performance harness with:
+
+```bash
+python scripts/benchmark_solver_performance.py --repeats 3
+```
+
+The harness measures median/minimum/maximum wall time for three 1D and three
+2D TMz grid/step sizes. It reports cell-updates per second and analytically
+estimated solver-owned NumPy history-array bytes. It deliberately does not
+label that estimate as process RSS: Python, NumPy allocator overhead, temporary
+arrays, and operating-system memory are not included. Results are specific to
+the runner CPU, Python and NumPy versions and should only be compared on a
+controlled machine/environment. 1D and 2D cell-updates/s are workload
+normalizers, not equivalent floating-point operation counts.
+
+A GitHub Actions workflow runs the harness and archives its JSON report as
+`fdtd-performance-report`. This measures implementation throughput and
+memory scaling; it does not measure physical accuracy or validate Maxwell's
+equations against laboratory measurements.
+
