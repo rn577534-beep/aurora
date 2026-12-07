@@ -2,7 +2,10 @@
 
 from aurora.discovery.expression_tree import (
     Expression,
+    TreeDiscoveryReport,
     TreeFit,
+    TreeTrial,
+    discover_expression_tree,
     evaluate_expression,
     fit_expression_constants,
     generate_expression_trees,
@@ -18,7 +21,10 @@ __all__ = [
     "SparsePolynomialDiscovery",
     "PySINDyDiscovery",
     "PySRDiscovery",
+    "TreeDiscoveryReport",
     "TreeFit",
+    "TreeTrial",
+    "discover_expression_tree",
     "evaluate_expression",
     "fit_expression_constants",
     "generate_expression_trees",
