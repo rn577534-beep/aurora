@@ -255,3 +255,41 @@ def test_frozen_symbolic_artifact_detects_tampering_and_invalid_ast(tmp_path):
     artifact.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError):
         load_frozen_symbolic_model(artifact)
+
+
+
+def test_frozen_symbolic_artifact_rejects_out_of_range_variable_index(tmp_path):
+    from aurora.datasets.experiment import (
+        load_frozen_symbolic_model,
+        run_provenance_symbolic_experiment,
+        save_frozen_symbolic_model,
+    )
+
+    manifest, csv_path = _write_symbolic_grouped_dataset(tmp_path)
+    _, model = run_provenance_symbolic_experiment(
+        manifest, csv_path, experiment_id="symbolic-index-v1",
+        seed=19, max_candidates=32,
+    )
+    artifact = save_frozen_symbolic_model(model, tmp_path / "index.json")
+    payload = json.loads(artifact.read_text(encoding="utf-8"))
+    variable = next(
+        (
+            node
+            for feature in payload["features"]
+            for node in _walk_json_nodes(feature)
+            if node["op"] == "variable"
+        ),
+        None,
+    )
+    if variable is None:
+        pytest.skip("the bounded selected model contains no variable node")
+    variable["index"] = 5
+    artifact.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="invalid"):
+        load_frozen_symbolic_model(artifact)
+
+
+def _walk_json_nodes(node):
+    yield node
+    for child in node["children"]:
+        yield from _walk_json_nodes(child)
