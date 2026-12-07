@@ -82,7 +82,8 @@ def test_no_observed_overlap_does_not_claim_independence(tmp_path):
     )
     report = audit_dataset_independence(source_m, source_c, target_m, target_c)
     assert report.overlapping_row_count == 0
-    assert report.status == "no_declared_overlap_detected"
+    assert report.status == "independence_not_established"
+    assert any("same laboratory" in warning for warning in report.warnings)
     assert not report.safe_for_independent_holdout
 
 
