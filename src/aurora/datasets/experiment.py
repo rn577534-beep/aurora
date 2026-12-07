@@ -196,6 +196,7 @@ def run_provenance_linear_experiment(
     model_payload = {
         "experiment_id": experiment_id,
         "dataset_id": integrity.dataset_id,
+        "manifest_sha256": split.manifest_sha256,
         "data_sha256": integrity.actual_sha256,
         "split_sha256": split_sha256,
         "feature_quantities": [
@@ -208,12 +209,14 @@ def run_provenance_linear_experiment(
         "coefficients": [float(value) for value in coefficients],
         "intercept": intercept,
         "training_seed": seed,
+        "group_columns": list(split.group_columns),
+        "split_fractions": list(split.fractions),
+        "alpha_grid": sorted(float(alpha) for alpha in alpha_grid),
     }
     model_sha256 = hashlib.sha256(
         json.dumps(model_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     group_counts = dict(split.group_counts)
-    row_counts = dict(split.row_counts)
     return ProvenanceLinearExperimentReport(
         experiment_id=experiment_id,
         dataset_id=integrity.dataset_id,
