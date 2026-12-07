@@ -16,13 +16,13 @@ import sympy as sp
 from numpy.typing import NDArray
 
 from aurora.constraints.dimensions import Dimension
-from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
 from aurora.discovery.equation_grammar import (
     EquationCandidate,
     FeatureTerm,
     evaluate_features,
     search_equation_candidates,
 )
+from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
 
 
 @dataclass(frozen=True)
