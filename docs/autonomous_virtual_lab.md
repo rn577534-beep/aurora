@@ -6,8 +6,8 @@ provided by a caller.
 
 ## What it does
 
-1. Creates one of four allowlisted virtual environments:
-   exponential decay, logistic growth, a damped oscillator, or nonlinear sine dynamics.
+1. Creates one of four fixed virtual environments or a seeded generated environment:
+   exponential decay, logistic growth, a damped oscillator, or nonlinear sine dynamics, or a newly generated scalar system with randomized stable coefficients.
 2. Generates separate training, validation, and final test trajectories from
    independently sampled initial conditions.
 3. Builds an allowlisted equation grammar containing constants, polynomial
@@ -37,14 +37,40 @@ Example:
         for trial in report.candidate_trials:
             print(trial.search_id, trial.parent_search_id, trial.mutation)
 
+## Generated environments, noisy measurements, and SI dimensions
+
+Pass `environment="generated"` to create a new seeded virtual system. Its
+hidden coefficients are sampled from bounded ranges and its dynamics combine
+linear damping, cubic damping, and a sine term. The generated equation is not
+provided to the search routine; it is used only by the simulator to generate
+observations and score validation/test rollouts. Repeating a seed reproduces
+the same environment.
+
+Pass `measurement_noise_std` above zero to corrupt sampled training states
+with seeded Gaussian measurement noise. A local polynomial least-squares
+derivative estimator then estimates derivatives separately within each
+trajectory, avoiding raw finite-difference amplification and trajectory-boundary
+mixing. Validation and test scoring still use clean simulator trajectories.
+This is a controlled noise experiment, not a claim that Gaussian noise models
+every real instrument.
+
+Pass a `state_dimensions` mapping of state name to `Dimension` to enable SI
+constraints. Trigonometric features are excluded for dimensioned state
+variables because their arguments must be dimensionless. The report records
+inferred coefficient dimensions for each output/active-term pair, so a
+coefficient can carry units needed to make each equation term dimensionally
+consistent. This does not verify the correctness of the supplied units or
+establish physical validity.
+
 ## Important scientific boundaries
 
 This is a controlled equation-recovery benchmark. The virtual environments
 have predefined reference dynamics so that software can measure whether the
 discovery loop recovers them. It does not establish discovery of a previously
-unknown law of nature. Training uses exact derivatives from the simulator;
-real experimental data generally has measurement noise and may not expose
-derivatives or all state variables.
+unknown law of nature. The default noise-free mode uses exact simulator derivatives. The optional
+noisy mode estimates derivatives from corrupted samples; real experimental
+data may also have unknown calibration, correlated noise, missing variables,
+and latent states.
 
 The candidate grammar currently includes polynomial interactions, sine, and
 cosine terms only. It does not search arbitrary expressions, rational
@@ -55,7 +81,7 @@ evolutionary or reinforcement-learning researcher.
 The test trajectories are generated separately from training and validation,
 but they are still synthetic. Passing these tests verifies the implementation
 on these controlled cases, not scientific validity in the real world.
-Independent laboratory validation, SI-unit constraints, uncertainty analysis,
+Independent laboratory validation, calibrated SI metadata, uncertainty analysis,
 and provenance review remain separate requirements.
 
 The virtual environment is an allowlist, not an arbitrary Python execution
