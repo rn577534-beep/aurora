@@ -41,9 +41,9 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] JSON-only allowlisted subprocess worker with timeout and optional POSIX address-space limit (not a hardened sandbox)
 - [x] 2D TMz Yee-grid FDTD solver with 2D CFL condition, PEC/Mur-1 boundary options, and source-free initial fields
 - [x] Source-free 2D plane-wave translation check against the analytic profile (automated numerical tolerance test)
-- [x] Reproducible UCI Airfoil Self-Noise data acquisition and grouped-holdout benchmark scripts
-- [x] First independently sourced real-data benchmark executed: UCI Airfoil Self-Noise (10 grouped holdouts; predictive baseline only)
-- [ ] Multi-dataset calibration and comparison with domain-specific baselines
+- [x] Reproducible UCI Airfoil Self-Noise and Concrete Compressive Strength acquisition pipelines with source hashes, citations, licenses and declared units
+- [x] Two-domain real-data benchmark executed: UCI Airfoil Self-Noise and UCI Concrete Compressive Strength (10 grouped holdouts each; predictive-only)
+- [ ] Multi-dataset calibration and comparison with domain-specific physical baselines
 
 The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
 
@@ -104,14 +104,14 @@ The worker accepts only JSON configuration and fixed allowlisted task names; it 
 
 ### Real experimental dataset pathway
 
-AURORA now includes a reproducible fetcher for the UCI Airfoil Self-Noise dataset, a NASA wind-tunnel measurement dataset distributed by UCI. It records source/archive/extracted/CSV SHA-256 hashes, the CC BY 4.0 license declaration, citation, retrieval timestamp, units, and row count. The benchmark holds out complete recorded experimental-condition groups rather than randomly splitting individual frequency rows.
+AURORA now includes reproducible fetchers for two public UCI experimental datasets: Airfoil Self-Noise (NASA wind-tunnel acoustics) and Concrete Compressive Strength (laboratory concrete mixture/strength measurements). Both pipelines record archive and source-file hashes, normalized CSV hashes, declared CC BY 4.0 license, citation, retrieval timestamp, units, and row count. Airfoil evaluation holds out complete recorded wind-tunnel conditions; concrete evaluation holds out identical ingredient recipes. Neither split proves statistical independence; the concrete source has no specimen, batch, or laboratory identifiers.
 
 ```bash
 python scripts/fetch_airfoil_dataset.py
 python scripts/benchmark_airfoil_real_data.py --repeats 5
 ```
 
-The acquisition pipeline has run successfully in GitHub Actions on the official UCI archive (1,503 rows). The real-data benchmark now compares a training-mean predictor, standardized ordinary least squares, and AURORA sparse polynomial discovery on identical repeated grouped holdouts. The completed 10-repeat run reported median RMSE/R² of 6.9215 dB/-0.0049 (mean), 4.8984 dB/0.4977 (linear), and 4.3100 dB/0.6184 (sparse polynomial). The sparse polynomial's median RMSE was about 12.0% lower than the generic linear baseline on this dataset and protocol only. See [benchmarking.md](docs/benchmarking.md) for limitations and the [new benchmark artifact](https://github.com/rn577534-beep/aurora/actions/runs/47743768017/artifacts/16026519913). These remain predictive results on one dataset, not proof of a physical law or cross-facility generalization. Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
+The completed 10-repeat workflow compares a training-mean predictor, standardized ordinary least squares, and AURORA sparse polynomial discovery on identical grouped holdouts in both domains. Airfoil median RMSE/R²: 6.9215 dB/-0.0049 (mean), 4.8984 dB/0.4977 (linear), and 4.3100 dB/0.6184 (sparse polynomial). Concrete median RMSE/R²: 16.2769 MPa/-0.0151 (mean), 10.3519 MPa/0.6047 (linear), and 7.8619 MPa/0.7742 (sparse polynomial). These are predictive comparisons only, not validated physical laws, independent-laboratory generalization, or structural-safety evidence. See [benchmarking.md](docs/benchmarking.md) for methods and limitations, and the [combined benchmark artifact](https://github.com/rn577534-beep/aurora/actions/runs/47745298186/artifacts/16027552520).
 
 ## Design principles
 
