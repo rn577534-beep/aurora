@@ -14,6 +14,7 @@ import numpy as np
 from aurora.datasets.compatibility import compare_dataset_compatibility
 from aurora.datasets.cross_dataset import _manifest, _read_numeric_csv
 from aurora.datasets.manifest import verify_dataset_manifest
+from aurora.datasets.independence import audit_dataset_independence
 from aurora.discovery.expression_tree import Expression, evaluate_expression
 
 
@@ -121,6 +122,9 @@ class FrozenSymbolicCrossDatasetReport:
     refitted_on_target: bool
     equation: dict[str, object]
     compatibility: dict[str, object]
+    independence_status: str
+    independence_audit: dict[str, object]
+    independent_holdout_verified: bool
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -152,6 +156,11 @@ def run_frozen_symbolic_cross_dataset_evaluation(
     gate = compare_dataset_compatibility(source_manifest, target_manifest)
     if not gate.compatible:
         raise ValueError("cross-dataset compatibility rejected: " + "; ".join(gate.reasons))
+    independence = audit_dataset_independence(
+        source_manifest, source_csv, target_manifest, target_csv
+    )
+    if independence.reasons:
+        raise ValueError("dataset independence audit rejected the pair: " + "; ".join(independence.reasons))
 
     source_meta, target_meta = _manifest(source_manifest), _manifest(target_manifest)
     source_names, target_names = source_meta["column_names"], target_meta["column_names"]
@@ -201,4 +210,7 @@ def run_frozen_symbolic_cross_dataset_evaluation(
         refitted_on_target=False,
         equation=equation.to_dict(),
         compatibility=gate.to_dict(),
+        independence_status=independence.status,
+        independence_audit=independence.to_dict(),
+        independent_holdout_verified=independence.safe_for_independent_holdout,
     )
