@@ -257,3 +257,37 @@ warns that a predictive result does not prove causality, a mechanism, a physical
 law, or generalization to other experiments. This is a reusable analytical
 review layer, not an autonomous scientist and not a substitute for domain
 expertise, dimensional constraints, independent replication, or falsification.
+
+
+## Comparing competing scientific hypotheses
+
+AURORA provides an AICc comparison for at least two candidate prediction sets
+on the exact same observed rows. The report includes RMSE, small-sample
+corrected Akaike information criterion (AICc), delta-AICc, and relative Akaike
+weights. It also preserves caller-supplied dimensional consistency,
+falsification status, and independent replication counts as separate evidence
+axes.
+
+```python
+from aurora.hypotheses import HypothesisCandidate, compare_hypotheses
+
+comparison = compare_hypotheses(
+    observed=y_test,
+    candidates=[
+        HypothesisCandidate("model_A", prediction_a, parameter_count=3),
+        HypothesisCandidate(
+            "model_B", prediction_b, parameter_count=5,
+            dimensionally_consistent=True,
+            independent_replications=2,
+        ),
+    ],
+)
+print(comparison.to_dict())
+```
+
+AICc is a relative model-selection criterion under the supplied likelihood
+assumptions; candidates must use identical observations and a comparable
+error model. Akaike weights are not probabilities that a model is true.
+Falsification and dimensional status are not inferred from prediction arrays:
+they must come from separate tests and are shown explicitly. The comparison
+does not establish causality, mechanism, physical law, or external validity.
