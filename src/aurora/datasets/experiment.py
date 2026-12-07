@@ -347,10 +347,12 @@ def run_provenance_linear_experiment(
     split_sha256 = hashlib.sha256(
         json.dumps(split_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    feature_quantities = tuple(sorted(
-        quantity for quantity, role in zip(quantities, roles, strict=True)
+    feature_pairs = [
+        (quantity, name)
+        for name, role, quantity in zip(names, roles, quantities, strict=True)
         if role == "feature"
-    ))
+    ]
+    feature_quantities = tuple(quantity for quantity, _ in sorted(feature_pairs))
     model_payload = {
         "feature_quantities": list(feature_quantities),
         "target_quantity": target_quantities[0],
