@@ -115,14 +115,24 @@ def verify_dataset_manifest(
         raise ValueError("manifest_path and data_path must identify regular files")
     manifest = _read_manifest(manifest_file)
 
-    digest = hashlib.sha256(data_file.read_bytes()).hexdigest()
+    digest_builder = hashlib.sha256()
+    with data_file.open("rb") as binary_stream:
+        for chunk in iter(lambda: binary_stream.read(1024 * 1024), b""):
+            digest_builder.update(chunk)
+    digest = digest_builder.hexdigest()
+
+    row_width_valid = True
     with data_file.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream)
         try:
             header = next(reader)
         except StopIteration as exc:
             raise ValueError("dataset CSV is empty") from exc
-        row_count = sum(1 for row in reader)
+        row_count = 0
+        for row in reader:
+            row_count += 1
+            if len(row) != len(header):
+                row_width_valid = False
     expected_columns = tuple(manifest["column_names"])  # type: ignore[arg-type]
     actual_columns = tuple(header)
     expected_hash = str(manifest["csv_sha256"])
@@ -132,6 +142,7 @@ def verify_dataset_manifest(
         ("sha256_matches", digest == expected_hash),
         ("row_count_matches", row_count == expected_rows),
         ("column_names_match", actual_columns == expected_columns),
+        ("row_width_matches_header", row_width_valid),
         ("column_units_match_column_count", len(manifest["column_units"]) == len(expected_columns)),  # type: ignore[arg-type]
     )
     errors = tuple(name for name, passed in checks if not passed)
