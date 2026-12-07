@@ -322,3 +322,10 @@ The audit_discovered_hamiltonian_structure function searches a bounded polynomia
 The search is limited to two-state models and polynomial degree 2–6. The default degree is four; probe counts are bounded from 64 to 4096. The candidate is selected on discovery probes only; audit probes do not refit it. Both low energy drift and low divergence are required before the report marks Hamiltonian structure as supported. A damped oscillator is an important negative-control example because dissipation produces nonzero phase-space divergence and energy decay.
 
 This is a numerical structural audit, not a proof of a global Hamiltonian, not unrestricted nonlinear invariant discovery, and not a Noether theorem implementation. The fitted H is a polynomial candidate in the supplied coordinates; finite-region success does not establish that those coordinates are physically canonical. Synthetic oscillator recovery is a software benchmark, not a real-world experiment.
+
+
+### Nonlinear quartic Hamiltonian benchmark
+
+The `nonlinear_hamiltonian` environment extends the harmonic oscillator with a quartic potential. Its hidden dynamics are dq/dt = p and dp/dt = -q - 0.2q^3, corresponding to H(q,p) = p²/2 + q²/2 + 0.05q⁴. AURORA receives only generated trajectories during discovery; the known potential is retained as benchmark ground truth for the test, not supplied to the fitting routine.
+
+The regression test runs sparse autonomous discovery with polynomial vector-field terms through degree three, then fits a polynomial first integral through degree four on discovery probes and evaluates it on independently seeded audit probes. This checks whether the system can recover a nonlinear energy invariant rather than only the quadratic harmonic-oscillator case. The tolerance is intentionally numerical and finite-sample; passing is evidence of recovery on this synthetic benchmark, not proof of a general nonlinear discovery capability.
