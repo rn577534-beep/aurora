@@ -55,6 +55,8 @@
 - [x] Corrected leapfrog Ez update to retain the previous electric field at each time step
 - [x] Optional first-order Mur-1 absorbing edges and source-free initial-field support (approximate; not PML)
 - [x] 2D source-free plane-wave propagation check against analytic translation (numerical tolerance test)
+- [x] 2D source-free PEC cross-time Yee modified-energy conservation diagnostic and regression test
+- [x] 2D Gaussian plane-wave grid-refinement convergence regression test (three resolutions)
 - [ ] Quantified Mur reflection error versus incidence angle/frequency and grid refinement
 - [ ] Full-wave optics/electromagnetics solver adapter
 - [x] Explicit SI unit declarations in solver manifests
