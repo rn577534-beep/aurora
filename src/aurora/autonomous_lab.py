@@ -481,9 +481,9 @@ def run_autonomous_discovery(
             except (FloatingPointError, ValueError, OverflowError):
                 child_validation_rmse = float("inf")
             child_id = f"g{generation}-c{child_number}"
-            parent_id = left.search_id if left.search_id == right.search_id else (
-                f"{left.search_id}|{right.search_id}"
-            )
+            parent_id = left.search_id
+            if right.search_id != left.search_id:
+                mutation_kind += f"+cross:{right.search_id}"
             child_candidate = EquationCandidate(
                 search_id=child_id,
                 parent_search_id=left.search_id,
