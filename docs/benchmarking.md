@@ -156,3 +156,18 @@ aeroacoustic law, causal explanation, proof of group independence, or evidence
 of cross-facility generalization. The dB target remains logarithmic and is not
 treated as a linear SI quantity. Independent datasets and domain-expert
 baselines are still needed.
+
+
+## Paired split-wise comparison (new)
+
+The Airfoil and Concrete benchmark reports now include
+`paired_comparison_vs_linear`. For each repeat, the AURORA sparse-polynomial
+RMSE is compared with the linear-baseline RMSE on the exact same held-out rows.
+The report records the median and range of absolute/relative RMSE reduction and
+counts how many generated splits favor each model or tie.
+
+This is a descriptive stability summary, not a confidence interval or
+significance test. The repeated seeded holdouts overlap in their source data,
+so they must not be treated as independent experimental replications. The
+comparison does not correct for dataset shift, missing laboratory/specimen
+metadata, or model-selection uncertainty.
