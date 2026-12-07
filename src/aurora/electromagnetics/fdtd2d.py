@@ -79,6 +79,7 @@ class FDTD2DTMzResult:
     magnetic_x: NDArray[np.float64]
     magnetic_y: NDArray[np.float64]
     discrete_energy: NDArray[np.float64]
+    yee_modified_energy: NDArray[np.float64]
     courant_number: float
     wave_speed: float
     impedance: float
@@ -118,6 +119,7 @@ def simulate_fdtd_2d_tmz(
     hx = np.zeros((config.steps, config.nx, config.ny - 1), dtype=float)
     hy = np.zeros((config.steps, config.nx - 1, config.ny), dtype=float)
     energy = np.zeros(config.steps + 1, dtype=float)
+    modified_energy = np.zeros(config.steps, dtype=float)
     if initial_electric_field is not None:
         initial_e = np.asarray(initial_electric_field, dtype=float)
         if initial_e.shape != (config.nx, config.ny) or not np.isfinite(initial_e).all():
@@ -208,6 +210,12 @@ def simulate_fdtd_2d_tmz(
             eps * np.sum(ez[step + 1] ** 2)
             + mu * (np.sum(hx[step] ** 2) + np.sum(hy[step] ** 2))
         )
+        # Cross-time leapfrog invariant for source-free PEC evolution.
+        # Mur boundaries or an active soft source exchange energy with the domain.
+        modified_energy[step] = 0.5 * config.dx * config.dy * (
+            eps * np.sum(ez[step, 1:-1, 1:-1] * ez[step + 1, 1:-1, 1:-1])
+            + mu * (np.sum(hx[step] ** 2) + np.sum(hy[step] ** 2))
+        )
         if execution_budget is not None:
             execution_budget.consume_step()
 
@@ -220,6 +228,7 @@ def simulate_fdtd_2d_tmz(
         magnetic_x=hx,
         magnetic_y=hy,
         discrete_energy=energy,
+        yee_modified_energy=modified_energy,
         courant_number=config.courant_number,
         wave_speed=config.wave_speed,
         impedance=config.impedance,
