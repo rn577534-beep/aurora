@@ -19,6 +19,17 @@ def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
     assert len(report.candidate_trials) >= 12
     assert len({trial.search_id for trial in report.candidate_trials}) == len(report.candidate_trials)
     assert all(trial.search_id for trial in report.candidate_trials)
+    assert report.finalist_search_ids
+    assert len(report.finalist_search_ids) <= 24
+    finalists = [
+        trial for trial in report.candidate_trials
+        if trial.search_id in report.finalist_search_ids
+    ]
+    signatures = [(trial.degree, tuple(sorted(trial.active_terms))) for trial in finalists]
+    assert len(signatures) == len(set(signatures))
+    assert report.finalist_search_ids[0] in {
+        trial.search_id for trial in finalists
+    }
     assert all(
         trial.mutation.startswith(("sparsity_threshold:", "add:", "remove:"))
         for trial in report.candidate_trials
@@ -85,3 +96,12 @@ def test_seeded_environment_generator_is_reproducible_and_searchable():
     assert first.selected_equations == repeated.selected_equations
     assert first.selected_equations != other.selected_equations
     assert np.isfinite(first.final_test_rollout_rmse)
+
+
+def test_virtual_lab_population_size_is_bounded_and_configurable():
+    report = run_autonomous_discovery(
+        "exponential_decay", seed=31, population_size=5
+    )
+    assert 1 <= len(report.finalist_search_ids) <= 5
+    with pytest.raises(ValueError, match="population_size"):
+        run_autonomous_discovery("exponential_decay", population_size=1)
