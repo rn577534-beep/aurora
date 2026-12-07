@@ -116,8 +116,10 @@ def _validated_model_payload(model: FrozenLinearModel) -> dict[str, object]:
     """Validate in-memory model objects before saving or executing predictions."""
     if (
         isinstance(model.schema_version, bool)
+        or not isinstance(model.schema_version, int)
         or model.schema_version != 1
         or not model.feature_quantities
+        or len(set(model.feature_quantities)) != len(model.feature_quantities)
         or any(not isinstance(item, str) or not item for item in model.feature_quantities)
         or not isinstance(model.target_quantity, str)
         or not model.target_quantity
@@ -557,6 +559,17 @@ def frozen_symbolic_model_from_report(
     )
 
 
+
+def _walk_expression(node: object):
+    from aurora.discovery.expression_tree import Expression
+
+    if not isinstance(node, Expression):
+        return
+    yield node
+    for child in node.children:
+        yield from _walk_expression(child)
+
+
 def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, object]:
     from aurora.discovery.expression_tree import Expression
 
@@ -579,6 +592,11 @@ def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, o
             not isinstance(feature, Expression)
             or feature.depth > 4
             or feature.node_count > 31
+            or any(
+                node.op == "variable"
+                and (node.index is None or node.index >= len(model.feature_quantities))
+                for node in _walk_expression(feature)
+            )
             for feature in model.features
         )
     ):
@@ -637,12 +655,26 @@ def load_frozen_symbolic_model(path: str | Path) -> FrozenSymbolicModel:
         }:
             raise ValueError("symbolic expression node is malformed or too deep")
         children = raw["children"]
-        if not isinstance(children, list) or len(children) > 2:
-            raise ValueError("symbolic expression children are invalid")
+        index = raw["index"]
+        value = raw["value"]
+        if (
+            not isinstance(raw["op"], str)
+            or not isinstance(children, list)
+            or len(children) > 2
+            or (index is not None and (
+                isinstance(index, bool) or not isinstance(index, int) or index < 0
+            ))
+            or (value is not None and (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+            ))
+        ):
+            raise ValueError("symbolic expression node fields are invalid")
         node = Expression(
             op=raw["op"],
-            index=raw["index"],
-            value=raw["value"],
+            index=index,
+            value=None if value is None else float(value),
             children=tuple(decode(child, depth + 1) for child in children),
         )
         if node.node_count > 31:
@@ -732,6 +764,10 @@ def run_provenance_symbolic_experiment(
         raise ValueError("experiment_id must be a non-empty string")
     if (
         not isinstance(seed, int) or isinstance(seed, bool)
+        or any(
+            not isinstance(value, int) or isinstance(value, bool)
+            for value in (max_terms, max_candidates, max_depth, max_nodes)
+        )
         or not 1 <= max_terms <= 8
         or not 1 <= max_candidates <= 256
         or not 1 <= max_depth <= 4
