@@ -88,7 +88,6 @@ def test_experiment_rejects_dataset_without_group_columns(tmp_path):
         )
 
 
-
 def test_frozen_model_artifact_round_trip_replays_predictions_and_detects_tampering(tmp_path):
     manifest, csv_path = _write_grouped_dataset(tmp_path)
     report = run_provenance_linear_experiment(
