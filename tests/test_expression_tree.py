@@ -87,3 +87,33 @@ def test_expression_limits_and_invalid_variables_are_rejected():
         evaluate_expression(
             Expression("variable", index=2), np.ones((3, 1))
         )
+
+
+def test_tree_discovery_uses_validation_for_selection_and_heldout_test():
+    from aurora.discovery.expression_tree import discover_expression_tree
+
+    train_x = np.linspace(-1.5, 1.5, 80).reshape(-1, 1)
+    validation_x = np.linspace(-1.4, 1.4, 40).reshape(-1, 1)
+    test_x = np.linspace(-1.3, 1.3, 30).reshape(-1, 1)
+    target = lambda values: 0.15 + 1.3 * np.sin(values[:, 0])
+    report = discover_expression_tree(
+        train_x, target(train_x),
+        validation_x, target(validation_x),
+        test_x, target(test_x),
+        max_candidates=24,
+    )
+    assert report.trials
+    assert report.trials[0].validation_rmse <= report.trials[-1].validation_rmse
+    assert report.final_test_rmse < 1e-6
+    assert "untouched test" in report.selection_rule
+
+
+def test_tree_discovery_rejects_mismatched_split_schema():
+    from aurora.discovery.expression_tree import discover_expression_tree
+
+    with pytest.raises(ValueError, match="same state schema"):
+        discover_expression_tree(
+            np.ones((10, 1)), np.ones(10),
+            np.ones((5, 2)), np.ones(5),
+            np.ones((5, 1)), np.ones(5),
+        )
