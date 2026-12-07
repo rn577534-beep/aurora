@@ -380,6 +380,16 @@ def run_autonomous_discovery(
         raise ValueError("virtual lab resource limit exceeded (250,000 integration steps)")
 
     system = _system(environment, seed=seed)
+    ordered_state_dimensions: tuple[Dimension, ...] | None = None
+    derivative_dimensions: tuple[Dimension, ...] | None = None
+    if state_dimensions is not None:
+        if set(state_dimensions) != set(system.state_names):
+            raise ValueError("state_dimensions must define every state exactly once")
+        if not all(isinstance(value, Dimension) for value in state_dimensions.values()):
+            raise TypeError("state_dimensions values must be Dimension instances")
+        ordered_state_dimensions = tuple(state_dimensions[name] for name in system.state_names)
+        time_dimension = Dimension.base("time")
+        derivative_dimensions = tuple(value / time_dimension for value in ordered_state_dimensions)
     seed_sequence = np.random.SeedSequence(seed)
     train_seed, validation_seed, test_seed = seed_sequence.spawn(3)
     train_rng = np.random.default_rng(train_seed)
@@ -805,6 +815,9 @@ class AutonomousTreeDiscoveryReport:
     validation_rollout_rmse: float
     final_test_rollout_rmse: float
     candidate_features_per_equation: tuple[int, ...]
+    feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
+    coefficient_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
+    si_constraints_applied: bool
     integration_step: float
     integration_steps: int
     selection_rule: str
@@ -822,6 +835,7 @@ def run_expression_tree_virtual_discovery(
     test_trajectories: int = 6,
     max_terms_per_equation: int = 3,
     max_candidates: int = 96,
+    state_dimensions: dict[str, Dimension] | None = None,
 ) -> AutonomousTreeDiscoveryReport:
     """Discover multi-term expression-tree ODEs and test them in simulation.
 
@@ -880,6 +894,11 @@ def run_expression_tree_virtual_discovery(
             max_depth=3,
             max_nodes=4,
             max_candidates=max_candidates,
+            state_dimensions=ordered_state_dimensions,
+            target_dimension=(
+                derivative_dimensions[output_index]
+                if derivative_dimensions is not None else None
+            ),
         ))
 
     def discovered_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -918,6 +937,21 @@ def run_expression_tree_virtual_discovery(
         validation_rollout_rmse=validation_rollout_rmse,
         final_test_rollout_rmse=test_rollout_rmse,
         candidate_features_per_equation=tuple(fit.candidate_count for fit in fits),
+        feature_dimensions=(
+            tuple(
+                tuple(str(exponent) for exponent in dimension.exponents)
+                for dimension in fit.feature_dimensions
+            )
+            for fit in fits
+        ) if ordered_state_dimensions is not None else None,
+        coefficient_dimensions=(
+            tuple(
+                tuple(str(exponent) for exponent in dimension.exponents)
+                for dimension in fit.coefficient_dimensions
+            )
+            for fit in fits
+        ) if derivative_dimensions is not None else None,
+        si_constraints_applied=ordered_state_dimensions is not None,
         integration_step=dt,
         integration_steps=steps,
         selection_rule=(
@@ -928,7 +962,7 @@ def run_expression_tree_virtual_discovery(
         limitations=(
             "The expression grammar is finite, shallow, and allowlisted; it is not unrestricted symbolic program synthesis.",
             "The virtual environment supplies the reference dynamics; success is simulator recovery, not discovery of a natural law.",
-            "SI dimensional filtering is not yet integrated into this multi-term tree search.",
+            *(() if ordered_state_dimensions is not None else ("SI dimensions were not supplied; nonlinear dimensional constraints were not applied.",)),
             "Greedy basis selection can miss interactions and is not guaranteed to find a global optimum.",
         ),
     )
