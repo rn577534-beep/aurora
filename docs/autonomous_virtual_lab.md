@@ -263,3 +263,28 @@ the synthetic generator, not independent scientific replication. The final
 audit is also synthetic. The engine still searches a finite allowlisted AST
 grammar and cannot yet invent arbitrary physical variables, operator
 families, measurement instruments, or laboratory protocols.
+
+
+### Cross-family equation-model competition
+
+`run_model_family_competition` compares two genuinely different search
+representations over the same deterministic virtual system and seeded data
+splits: (1) sparse feature-set evolution over a structured feature library,
+and (2) bounded symbolic expression-tree search. Both independently regenerate
+the same environment and use the same `SeedSequence(seed).spawn(3)` streams
+for training, validation, and test initial conditions.
+
+The family winner is selected only by validation rollout RMSE. A deterministic
+tie-break prefers fewer selected terms and then the stable family order.
+Held-out test rollout errors for both families are reported for transparency,
+but they do not affect selection. This makes the comparison leakage-aware
+within the synthetic benchmark and allows a user to see when a different
+search representation predicts the same simulator better.
+
+This is an initial cross-family contest, not a broad theory tournament. The
+two families still share mathematical primitives and the same two-state
+environment generator. They do not yet compete using learned latent-state
+models, conservation-law-constrained models, stochastic differential
+equations, causal graphical models, or models with different observable
+variables. A family win is predictive evidence only for this simulator and
+split; it is not proof that its equation is the true physical mechanism.
