@@ -288,3 +288,26 @@ models, conservation-law-constrained models, stochastic differential
 equations, causal graphical models, or models with different observable
 variables. A family win is predictive evidence only for this simulator and
 split; it is not proof that its equation is the true physical mechanism.
+
+
+### Numerical symmetry and conservation-constraint audit
+
+`audit_discovered_model_constraints` examines a frozen discovered model
+without refitting it. It performs two bounded numerical diagnostics on seeded
+independent probe states:
+
+- **Central inversion equivariance:** compares the learned vector field
+  (f(-x)) with (-f(x)). The normalized residual measures how closely the
+  model respects this particular symmetry.
+- **Candidate linear invariant:** uses an SVD of sampled vector-field values
+  to search for a nonzero coefficient vector (c) with (c^T f(x)\approx 0).
+  Such a direction is a candidate conserved linear combination of states.
+
+The default audit uses 128 probe points; the budget is bounded to 32–2048.
+Tolerances are explicit numerical thresholds, not confidence levels. The
+search only tests central inversion and linear invariants. It does not discover
+arbitrary Lie symmetries, nonlinear conserved quantities, Hamiltonian
+structure, or Noether currents. A negative result means no candidate was
+found under this finite test, not that no symmetry or conservation law exists.
+These diagnostics operate on the fitted model and synthetic state probes;
+they do not establish a physical law.
