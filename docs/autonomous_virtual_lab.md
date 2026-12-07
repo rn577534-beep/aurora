@@ -68,9 +68,9 @@ or establish that generated equations describe physical systems.
 `run_generated_expression_ensemble` runs the structural expression-tree
 discovery path independently on 2–12 seeded `evolved_generated` systems.
 Each system has a distinct generator seed and separately sampled training,
-validation, and held-out test trajectories. The ensemble report summarizes
-median and worst held-out rollout RMSE and counts how often exact canonical
-terms recur in each state equation.
+validation, and held-out test trajectories. The ensemble report preserves each run's generator parameters and
+summarizes median and worst held-out rollout RMSE, plus how often exact
+canonical terms recur in each state equation.
 
 These recurrence counts are descriptive stability evidence within the
 generator's bounded grammar. They are not probabilities that a term is true,
