@@ -213,20 +213,14 @@ def audit_dataset_independence(
     if shared_batches:
         reasons.append("datasets declare the same batch_id")
 
-    source_urls = {
-        item for item in (
-            _normalized_url(_scalar(left, "source_page")),
-            _normalized_url(_scalar(left, "source_archive")),
-        ) if item
-    }
-    target_urls = {
-        item for item in (
-            _normalized_url(_scalar(right, "source_page")),
-            _normalized_url(_scalar(right, "source_archive")),
-        ) if item
-    }
-    if source_urls & target_urls:
-        reasons.append("datasets point to a shared upstream source URL")
+    source_archive_left = _normalized_url(_scalar(left, "source_archive"))
+    source_archive_right = _normalized_url(_scalar(right, "source_archive"))
+    if source_archive_left and source_archive_left == source_archive_right:
+        reasons.append("datasets point to the same upstream source archive")
+    source_page_left = _normalized_url(_scalar(left, "source_page"))
+    source_page_right = _normalized_url(_scalar(right, "source_page"))
+    if source_page_left and source_page_left == source_page_right:
+        warnings.append("datasets cite the same source page; confirm whether it identifies one shared collection or a general landing page")
 
     shared_artifacts = []
     for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
