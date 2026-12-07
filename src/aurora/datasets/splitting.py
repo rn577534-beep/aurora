@@ -6,6 +6,7 @@ components intact. They cannot detect provenance that was never recorded.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import random
 from collections.abc import Iterable
@@ -18,6 +19,8 @@ from aurora.datasets.manifest import verify_dataset_manifest
 @dataclass(frozen=True)
 class ProvenanceSplit:
     dataset_id: str
+    manifest_sha256: str
+    data_sha256: str
     seed: int
     fractions: tuple[tuple[str, float], ...]
     group_columns: tuple[str, ...]
@@ -34,6 +37,7 @@ class ProvenanceSplit:
 
 @dataclass(frozen=True)
 class DatasetLineageSplit:
+    dataset_hashes: tuple[tuple[str, str, str], ...]
     seed: int
     fractions: tuple[tuple[str, float], ...]
     train_dataset_ids: tuple[str, ...]
@@ -179,6 +183,8 @@ def split_rows_by_provenance(
     )
     return ProvenanceSplit(
         dataset_id=integrity.dataset_id,
+        manifest_sha256=hashlib.sha256(Path(manifest_path).read_bytes()).hexdigest(),
+        data_sha256=integrity.actual_sha256,
         seed=seed,
         fractions=fractions,
         group_columns=group_columns,
@@ -205,6 +211,7 @@ def split_datasets_by_lineage(
         raise ValueError("at least one provenance manifest is required")
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     records: dict[str, dict[str, object]] = {}
+    dataset_hashes: dict[str, tuple[str, str]] = {}
     dataset_group_keys: dict[str, set[tuple[str, str]]] = {}
     for path in paths:
         data_path = path.with_name(path.name.removesuffix(".provenance.json") + ".csv")
@@ -219,6 +226,9 @@ def split_datasets_by_lineage(
         if dataset_id in records:
             raise ValueError(f"duplicate dataset_id: {dataset_id}")
         records[dataset_id] = payload
+        dataset_hashes[dataset_id] = (
+            hashlib.sha256(path.read_bytes()).hexdigest(), integrity.actual_sha256
+        )
         column_names = payload.get("column_names", [])
         column_roles = payload.get("column_roles", [])
         column_quantities = payload.get("column_quantities", column_names)
@@ -317,6 +327,10 @@ def split_datasets_by_lineage(
         "Unrecorded lineage and false or incomplete metadata cannot be detected.",
     )
     return DatasetLineageSplit(
+        dataset_hashes=tuple(
+            (dataset_id, hashes[0], hashes[1])
+            for dataset_id, hashes in sorted(dataset_hashes.items())
+        ),
         seed=seed,
         fractions=fractions,
         train_dataset_ids=tuple(sorted(split_ids["train"])),
