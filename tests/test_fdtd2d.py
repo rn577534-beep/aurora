@@ -129,3 +129,82 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
         / np.max(exact)
     )
     assert relative_rmse < 0.03
+
+
+
+def test_tmz_source_free_yee_modified_energy_is_conserved_with_pec_walls():
+    nx = ny = 61
+    dx = dy = 1e-3
+    speed = 299_792_458.0
+    dt = 0.35 * dx / speed
+    steps = 30
+    x = np.arange(nx) * dx
+    center = 0.03
+    width = 0.008
+    initial_profile = np.exp(-0.5 * ((x - center) / width) ** 2)
+    initial_profile[[0, -1]] = 0.0
+    initial_e = np.repeat(initial_profile[:, None], ny, axis=1)
+    x_h = (np.arange(nx - 1) + 0.5) * dx
+    eta = np.sqrt(1.25663706212e-6 / 8.8541878128e-12)
+    initial_hy_profile = -np.exp(
+        -0.5 * ((x_h + speed * dt / 2 - center) / width) ** 2
+    ) / eta
+    initial_hy = np.repeat(initial_hy_profile[:, None], ny, axis=1)
+    config = FDTD2DTMzConfig(
+        nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
+        source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
+        source_center_time=0.0, source_width=2 * dt,
+    )
+    result = simulate_fdtd_2d_tmz(
+        config,
+        initial_electric_field=initial_e,
+        initial_magnetic_y=initial_hy,
+    )
+    invariant = result.yee_modified_energy
+    assert np.isfinite(invariant).all()
+    assert np.max(invariant) > 0
+    assert np.ptp(invariant) / np.mean(np.abs(invariant)) < 1e-10
+
+
+def _plane_wave_translation_error(dx):
+    nx = int(round(0.12 / dx)) + 1
+    ny = 5
+    speed = 299_792_458.0
+    dy = dx
+    dt = 0.35 * dx / speed
+    travel_time = 0.04 / speed
+    steps = int(round(travel_time / dt))
+    x = np.arange(nx) * dx
+    center = 0.03
+    width = 0.008
+    profile = np.exp(-0.5 * ((x - center) / width) ** 2)
+    profile[[0, -1]] = 0.0
+    initial_e = np.repeat(profile[:, None], ny, axis=1)
+    x_h = (np.arange(nx - 1) + 0.5) * dx
+    eta = np.sqrt(1.25663706212e-6 / 8.8541878128e-12)
+    hy_profile = -np.exp(
+        -0.5 * ((x_h + speed * dt / 2 - center) / width) ** 2
+    ) / eta
+    initial_hy = np.repeat(hy_profile[:, None], ny, axis=1)
+    config = FDTD2DTMzConfig(
+        nx=nx, ny=ny, steps=steps, dx=dx, dy=dy, dt=dt,
+        source_i=nx // 2, source_j=ny // 2, source_amplitude=0.0,
+        source_center_time=0.0, source_width=2 * dt,
+    )
+    result = simulate_fdtd_2d_tmz(
+        config, initial_electric_field=initial_e, initial_magnetic_y=initial_hy
+    )
+    exact = np.exp(
+        -0.5 * ((x - center - speed * steps * dt) / width) ** 2
+    )
+    observed = result.electric_z[-1, :, ny // 2]
+    mask = (x >= 0.012) & (x <= 0.105)
+    return float(np.sqrt(np.mean((observed[mask] - exact[mask]) ** 2)))
+
+
+def test_tmz_plane_wave_error_decreases_under_grid_refinement():
+    coarse = _plane_wave_translation_error(2e-3)
+    medium = _plane_wave_translation_error(1e-3)
+    fine = _plane_wave_translation_error(5e-4)
+    assert medium < coarse
+    assert fine < medium
