@@ -6,8 +6,8 @@ provided by a caller.
 
 ## What it does
 
-1. Creates one of three allowlisted virtual environments:
-   exponential decay, logistic growth, or a damped oscillator.
+1. Creates one of four allowlisted virtual environments:
+   exponential decay, logistic growth, a damped oscillator, or nonlinear sine dynamics.
 2. Generates separate training, validation, and final test trajectories from
    independently sampled initial conditions.
 3. Builds an allowlisted equation grammar containing constants, polynomial
@@ -21,8 +21,9 @@ provided by a caller.
 7. Selects using validation rollout error, preferring simpler candidates on
    ties, then evaluates the selected candidate on untouched test trajectories.
 
-The default search evaluates up to 12 candidates (three polynomial degree
-settings multiplied by four sparsity thresholds). The grammar and mutation
+The default search evaluates up to 12 candidates per environment (three polynomial degree
+settings multiplied by four sparsity thresholds). The fourth environment provides a
+held-out recovery check for a genuinely trigonometric right-hand side. The grammar and mutation
 budget are bounded; generated source code is never executed.
 
 Example:
