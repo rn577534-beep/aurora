@@ -56,6 +56,159 @@ class ProvenanceLinearExperimentReport:
         return asdict(self)
 
 
+
+@dataclass(frozen=True)
+class FrozenLinearModel:
+    """Portable, hash-verified parameters for replaying a selected linear model."""
+
+    schema_version: int
+    feature_quantities: tuple[str, ...]
+    target_quantity: str
+    selected_alpha: float
+    coefficients: tuple[float, ...]
+    intercept: float
+    model_sha256: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema_version": self.schema_version,
+            "feature_quantities": list(self.feature_quantities),
+            "target_quantity": self.target_quantity,
+            "selected_alpha": self.selected_alpha,
+            "coefficients": list(self.coefficients),
+            "intercept": self.intercept,
+            "model_sha256": self.model_sha256,
+        }
+
+
+def _model_digest(payload: dict[str, object]) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def frozen_model_from_report(
+    report: ProvenanceLinearExperimentReport,
+) -> FrozenLinearModel:
+    """Create a replay artifact and verify it matches the report's model fingerprint."""
+    payload: dict[str, object] = {
+        "feature_quantities": list(report.feature_quantities),
+        "target_quantity": report.target_quantity,
+        "selected_alpha": report.selected_alpha,
+        "coefficients": list(report.coefficients),
+        "intercept": report.intercept,
+    }
+    digest = _model_digest(payload)
+    if digest != report.model_sha256:
+        raise ValueError("report model fingerprint does not match its parameters")
+    if len(report.feature_quantities) != len(report.coefficients):
+        raise ValueError("report feature and coefficient counts differ")
+    return FrozenLinearModel(
+        schema_version=1,
+        feature_quantities=report.feature_quantities,
+        target_quantity=report.target_quantity,
+        selected_alpha=report.selected_alpha,
+        coefficients=report.coefficients,
+        intercept=report.intercept,
+        model_sha256=digest,
+    )
+
+
+def save_frozen_linear_model(
+    model: FrozenLinearModel, path: str | Path
+) -> Path:
+    """Write a portable JSON artifact; no pickle or executable payload is used."""
+    payload = model.to_dict()
+    expected = _model_digest({
+        "feature_quantities": payload["feature_quantities"],
+        "target_quantity": payload["target_quantity"],
+        "selected_alpha": payload["selected_alpha"],
+        "coefficients": payload["coefficients"],
+        "intercept": payload["intercept"],
+    })
+    if model.schema_version != 1 or expected != model.model_sha256:
+        raise ValueError("cannot save an invalid or modified frozen model")
+    output = Path(path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+        encoding="utf-8",
+    )
+    return output
+
+
+def load_frozen_linear_model(path: str | Path) -> FrozenLinearModel:
+    """Load a JSON model only when its schema, values, and SHA-256 all verify."""
+    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    required = {
+        "schema_version", "feature_quantities", "target_quantity",
+        "selected_alpha", "coefficients", "intercept", "model_sha256",
+    }
+    if not isinstance(payload, dict) or set(payload) != required:
+        raise ValueError("frozen model artifact has an unexpected schema")
+    if payload["schema_version"] != 1:
+        raise ValueError("unsupported frozen model schema version")
+    features = payload["feature_quantities"]
+    coefficients = payload["coefficients"]
+    if (
+        not isinstance(features, list) or not features
+        or any(not isinstance(item, str) or not item for item in features)
+        or not isinstance(coefficients, list) or len(coefficients) != len(features)
+        or not isinstance(payload["target_quantity"], str)
+        or not payload["target_quantity"]
+    ):
+        raise ValueError("frozen model feature/target metadata is invalid")
+    numeric = [payload["selected_alpha"], payload["intercept"], *coefficients]
+    if any(
+        isinstance(value, bool) or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        for value in numeric
+    ) or payload["selected_alpha"] < 0:
+        raise ValueError("frozen model contains invalid numeric parameters")
+    if not isinstance(payload["model_sha256"], str) or len(payload["model_sha256"]) != 64:
+        raise ValueError("frozen model fingerprint is malformed")
+    digest_payload = {
+        "feature_quantities": features,
+        "target_quantity": payload["target_quantity"],
+        "selected_alpha": payload["selected_alpha"],
+        "coefficients": coefficients,
+        "intercept": payload["intercept"],
+    }
+    if _model_digest(digest_payload) != payload["model_sha256"]:
+        raise ValueError("frozen model fingerprint verification failed")
+    return FrozenLinearModel(
+        schema_version=1,
+        feature_quantities=tuple(features),
+        target_quantity=payload["target_quantity"],
+        selected_alpha=float(payload["selected_alpha"]),
+        coefficients=tuple(float(value) for value in coefficients),
+        intercept=float(payload["intercept"]),
+        model_sha256=payload["model_sha256"],
+    )
+
+
+def predict_frozen_linear_model(
+    model: FrozenLinearModel, features: np.ndarray
+) -> np.ndarray:
+    """Replay a frozen model on finite rows in the declared feature order."""
+    if (
+        features.ndim != 2
+        or features.shape[1] != len(model.coefficients)
+        or not np.isfinite(features).all()
+    ):
+        raise ValueError("features must be a finite matrix with the declared column count")
+    payload = model.to_dict()
+    digest_payload = {
+        "feature_quantities": payload["feature_quantities"],
+        "target_quantity": payload["target_quantity"],
+        "selected_alpha": payload["selected_alpha"],
+        "coefficients": payload["coefficients"],
+        "intercept": payload["intercept"],
+    }
+    if _model_digest(digest_payload) != model.model_sha256:
+        raise ValueError("frozen model fingerprint verification failed")
+    return model.intercept + features @ np.asarray(model.coefficients, dtype=float)
+
+
 def _fit_ridge(
     features: np.ndarray, targets: np.ndarray, alpha: float
 ) -> tuple[np.ndarray, float]:
