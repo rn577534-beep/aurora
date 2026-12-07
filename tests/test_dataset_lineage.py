@@ -8,7 +8,7 @@ from aurora.datasets.lineage import build_dataset_lineage_graph
 
 def _write_pair(root, dataset_id, *, upstream=(), collection=None, study=None, batch=None):
     value = sum(ord(character) for character in dataset_id)
-    data = f"time_s,value_m\\n0,{value}\\n1,{value + 1}\\n".encode()
+    data = f"time_s,value_m\n0,{value}\n1,{value + 1}\n".encode()
     csv_path = root / f"{dataset_id}.csv"
     csv_path.write_bytes(data)
     payload = {
