@@ -609,3 +609,21 @@ unrecorded sample lineage, hidden duplicated measurements, and common
 measurement pipelines cannot be ruled out by a CSV comparison. The audit is
 a conservative leakage detector, not a proof of independence. A human review
 of source documentation and experimental design is still required.
+
+
+Run the audit from the command line and save its JSON report:
+
+```bash
+python scripts/audit_dataset_independence.py \
+  --source-manifest artifacts/source.provenance.json \
+  --source-csv artifacts/source.csv \
+  --target-manifest artifacts/target.provenance.json \
+  --target-csv artifacts/target.csv \
+  --output artifacts/dataset-independence-report.json
+```
+
+Exit code 2 indicates observed overlap/dependency, 1 indicates incomplete or
+ambiguous provenance, and 0 means no overlap was detected among the declared
+fields checked. Exit code 0 does **not** certify independent sampling;
+the report always keeps safe_for_independent_holdout false pending independent
+experimental-design review.
