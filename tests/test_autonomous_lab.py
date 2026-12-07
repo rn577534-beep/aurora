@@ -303,7 +303,15 @@ def test_expression_tree_reports_conditional_bootstrap_coefficient_intervals():
             assert np.isfinite([lower, upper]).all()
             assert lower <= upper
             assert np.isfinite(coefficient)
-    assert "conditional on selected features" in report.uncertainty_method
+    assert "trajectory-cluster bootstrap" in report.uncertainty_method
+    assert "feature reselection" in report.uncertainty_method
+    assert len(report.selection_frequencies) == len(report.equations)
+    for selected_terms, frequencies in zip(
+        report.selected_terms, report.selection_frequencies, strict=True
+    ):
+        assert len(selected_terms) == len(frequencies)
+        assert {name for name, _ in frequencies} == set(selected_terms)
+        assert all(0.0 <= frequency <= 1.0 for _, frequency in frequencies)
 
 
 def test_expression_tree_bootstrap_budget_is_validated():
