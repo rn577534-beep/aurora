@@ -93,9 +93,17 @@ def _system(name: str) -> VirtualSystem:
                 [rng.uniform(-1.2, 1.2), rng.uniform(-0.8, 0.8)]
             ),
         )
+    if name == "sinusoidal_dynamics":
+        return VirtualSystem(
+            name=name,
+            state_names=("phase",),
+            parameters={"amplitude": 0.7},
+            rhs=lambda y: np.array([-0.7 * np.sin(y[0])], dtype=float),
+            initial_condition=lambda rng: np.array([rng.uniform(-2.4, 2.4)]),
+        )
     raise ValueError(
         "unknown virtual environment; choose exponential_decay, "
-        "logistic_growth, or damped_oscillator"
+        "logistic_growth, damped_oscillator, or sinusoidal_dynamics"
     )
 
 
@@ -353,7 +361,7 @@ def run_autonomous_discovery(
 
 def run_virtual_discovery_suite(*, seed: int = 42) -> tuple[AutonomousDiscoveryReport, ...]:
     """Run the three built-in virtual recovery experiments with distinct seeds."""
-    names = ("exponential_decay", "logistic_growth", "damped_oscillator")
+    names = ("exponential_decay", "logistic_growth", "damped_oscillator", "sinusoidal_dynamics")
     return tuple(
         run_autonomous_discovery(name, seed=seed + index)
         for index, name in enumerate(names)
