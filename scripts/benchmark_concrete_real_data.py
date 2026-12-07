@@ -8,35 +8,10 @@ from pathlib import Path
 
 import numpy as np
 
+from aurora.baselines import regression_baselines as _baseline_scores
 from aurora.datasets.airfoil import make_group_holdout_indices
 from aurora.datasets.concrete import COLUMN_NAMES
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
-
-
-def _baseline_scores(
-    features: np.ndarray, target: np.ndarray, train: np.ndarray, test: np.ndarray
-) -> dict[str, dict[str, float]]:
-    x_train, x_test = features[train], features[test]
-    y_train, y_test = target[train], target[test]
-
-    def score(prediction: np.ndarray) -> dict[str, float]:
-        residual = y_test - prediction
-        rmse = float(np.sqrt(np.mean(residual**2)))
-        denominator = float(np.sum((y_test - np.mean(y_test)) ** 2))
-        r2 = 1.0 - float(np.sum(residual**2)) / denominator if denominator > 0 else float("nan")
-        return {"test_rmse_mpa": rmse, "test_r2": r2}
-
-    mean_prediction = np.full(y_test.shape, float(np.mean(y_train)))
-    means = np.mean(x_train, axis=0)
-    scales = np.std(x_train, axis=0)
-    scales = np.where(scales > 0, scales, 1.0)
-    design_train = np.column_stack((np.ones(len(train)), (x_train - means) / scales))
-    design_test = np.column_stack((np.ones(len(test)), (x_test - means) / scales))
-    coefficients = np.linalg.lstsq(design_train, y_train, rcond=None)[0]
-    return {
-        "train_mean": score(mean_prediction),
-        "linear_least_squares": score(design_test @ coefficients),
-    }
 
 
 def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 10) -> dict:
@@ -65,7 +40,7 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 10) -> di
             group_count = observed_groups
         elif group_count != observed_groups:
             raise RuntimeError("ingredient recipe group count changed between repeats")
-        baselines = _baseline_scores(features, target, train, test)
+        baselines = _baseline_scores(features, target, train, test, target_unit="mpa")
         discovered = SparsePolynomialDiscovery(
             degree=2, threshold=1e-7, random_state=seed
         ).discover(
