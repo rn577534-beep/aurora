@@ -259,6 +259,8 @@ def audit_dataset_independence(
 
     if not (left_groups and right_groups) and not (left_ids and right_ids):
         warnings.append("no comparable group or record identifiers were declared; subject/specimen overlap cannot be ruled out")
+    if not left.get("upstream_source_ids") or not right.get("upstream_source_ids"):
+        warnings.append("upstream_source_ids is missing from at least one manifest")
     for key in ("collection_id", "study_id", "laboratory_id"):
         if not left.get(key) or not right.get(key):
             warnings.append(f"{key} is missing from at least one manifest")
