@@ -122,7 +122,8 @@ def test_tmz_source_free_plane_wave_matches_analytic_translation():
         -0.5 * ((x - center - speed * steps * dt) / width) ** 2
     )
     observed = result.electric_z[-1, :, ny // 2]
-    interior = slice(10, -10)
+    # Exclude the left Mur boundary's finite-speed startup transient.
+    interior = slice(30, -10)
     relative_rmse = (
         np.sqrt(np.mean((observed[interior] - exact[interior]) ** 2))
         / np.max(exact)
