@@ -1007,3 +1007,37 @@ def test_hamiltonian_audit_rejects_invalid_dimensions_and_budgets():
         )
     with pytest.raises(ValueError, match="audit_points"):
         audit_discovered_hamiltonian_structure(two_state, audit_points=32)
+
+
+
+def test_nonlinear_hamiltonian_discovery_recovers_quartic_energy():
+    from aurora.autonomous_lab import (
+        audit_discovered_hamiltonian_structure,
+        run_autonomous_discovery,
+    )
+
+    discovered = run_autonomous_discovery(
+        "nonlinear_hamiltonian",
+        seed=3201,
+        duration=1.2,
+        training_trajectories=12,
+        validation_trajectories=5,
+        test_trajectories=5,
+        max_degree=3,
+        population_size=8,
+        evolution_generations=1,
+    )
+    audit = audit_discovered_hamiltonian_structure(
+        discovered,
+        discovery_seed=3202,
+        audit_seed=3203,
+        discovery_points=256,
+        audit_points=256,
+        polynomial_degree=4,
+    )
+    assert audit.environment == "nonlinear_hamiltonian"
+    assert audit.audit_relative_energy_drift < 0.03
+    assert audit.mean_absolute_divergence < 0.03
+    assert audit.divergence_free
+    assert audit.energy_conserving
+    assert audit.hamiltonian_structure_supported
