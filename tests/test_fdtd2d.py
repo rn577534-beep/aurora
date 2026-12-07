@@ -144,6 +144,7 @@ def test_tmz_source_free_yee_modified_energy_is_conserved_with_pec_walls():
     initial_profile = np.exp(-0.5 * ((x - center) / width) ** 2)
     initial_profile[[0, -1]] = 0.0
     y_profile = np.sin(np.pi * np.arange(ny) / (ny - 1))
+    y_profile[[0, -1]] = 0.0
     initial_e = initial_profile[:, None] * y_profile[None, :]
     initial_hy = np.zeros((nx - 1, ny), dtype=float)
     config = FDTD2DTMzConfig(
