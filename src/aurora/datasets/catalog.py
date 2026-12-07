@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from aurora.datasets.manifest import DatasetIntegrityReport, verify_dataset_manifest
@@ -144,7 +144,7 @@ class DatasetCatalog:
                 record.dataset_id, record.title, record.manifest_path, record.data_path,
                 record.source_url, record.license, record.retrieved_at_utc, record.sha256,
                 record.row_count, json.dumps(names), json.dumps(units), record.description,
-                datetime.now(UTC).isoformat(),
+                datetime.now(timezone.utc).isoformat(),
             ),
         )
         self._connection.commit()
@@ -205,3 +205,60 @@ class DatasetCatalog:
             if not report.verified or report.actual_sha256 != record.sha256:
                 raise ValueError("registered dataset has changed since it was indexed")
         return record
+
+
+
+@dataclass(frozen=True)
+class CatalogBatchReport:
+    """Outcome of registering every provenance manifest below a directory."""
+
+    root: str
+    registered: tuple[str, ...]
+    failed: tuple[tuple[str, str], ...]
+
+    @property
+    def successful(self) -> bool:
+        return not self.failed
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "root": self.root,
+            "registered": list(self.registered),
+            "failed": [{"manifest": path, "error": error} for path, error in self.failed],
+            "registered_count": len(self.registered),
+            "failed_count": len(self.failed),
+            "successful": self.successful,
+        }
+
+
+def register_dataset_directory(
+    catalog: DatasetCatalog, root: str | Path
+) -> CatalogBatchReport:
+    """Register all provenance manifests below root, without hiding failures.
+
+    Each manifest is paired with a CSV of the same basename (the
+    .provenance.json suffix is replaced by .csv). Invalid or missing
+    pairs are reported and do not prevent later manifests from being checked.
+    """
+    directory = Path(root).expanduser().resolve(strict=True)
+    if not directory.is_dir():
+        raise ValueError("root must be an existing directory")
+    manifests = sorted(directory.rglob("*.provenance.json"))
+    registered: list[str] = []
+    failed: list[tuple[str, str]] = []
+    for manifest in manifests:
+        data = manifest.with_name(
+            manifest.name.removesuffix(".provenance.json") + ".csv"
+        )
+        try:
+            if not data.is_file():
+                raise ValueError(f"matching CSV not found: {data}")
+            record, _ = catalog.register(manifest, data)
+            registered.append(record.dataset_id)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            failed.append((str(manifest), str(exc)))
+    return CatalogBatchReport(
+        root=str(directory),
+        registered=tuple(registered),
+        failed=tuple(failed),
+    )
