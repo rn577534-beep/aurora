@@ -249,19 +249,23 @@ def search_equation_candidates(
 
             def structural_score(
                 selected: list[int],
+                design_matrix: NDArray[np.float64] = design,
+                observed_derivatives: NDArray[np.float64] = derivatives,
+                n_observations: int = observation_count,
+                n_outputs: int = output_count,
             ) -> tuple[float, NDArray[np.float64], float]:
-                matrix = design[:, selected]
+                matrix = design_matrix[:, selected]
                 fitted_coefficients = np.linalg.lstsq(
-                    matrix, derivatives, rcond=None
+                    matrix, observed_derivatives, rcond=None
                 )[0]
-                errors = derivatives - matrix @ fitted_coefficients
+                errors = observed_derivatives - matrix @ fitted_coefficients
                 rss = float(np.sum(np.square(errors)))
                 rmse_value = float(np.sqrt(np.mean(np.square(errors))))
-                parameter_count = len(selected) * output_count
-                mean_square = max(rss / (observation_count * output_count), 1e-30)
+                parameter_count = len(selected) * n_outputs
+                mean_square = max(rss / (n_observations * n_outputs), 1e-30)
                 score = (
-                    observation_count * output_count * np.log(mean_square)
-                    + parameter_count * np.log(observation_count)
+                    n_observations * n_outputs * np.log(mean_square)
+                    + parameter_count * np.log(n_observations)
                 )
                 return score, fitted_coefficients, rmse_value
 
