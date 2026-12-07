@@ -129,7 +129,7 @@ def save_frozen_linear_model(
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + "\\n",
+        json.dumps(payload, sort_keys=True, indent=2, allow_nan=False) + chr(10),
         encoding="utf-8",
     )
     return output
