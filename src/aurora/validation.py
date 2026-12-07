@@ -62,3 +62,48 @@ def make_split(
     validation = np.sort(indices[train_count : train_count + validation_count])
     test = np.sort(indices[train_count + validation_count :])
     return DataSplit(train, validation, test, strategy)
+
+
+def make_grouped_split_indices(
+    grouping_values: NDArray[np.float64],
+    *,
+    test_fraction: float = 0.2,
+    validation_fraction: float = 0.2,
+    random_state: int = 42,
+) -> DataSplit:
+    """Split whole groups into disjoint train, validation, and test partitions.
+
+    Group identifiers are derived from exact rows of grouping_values. This
+    prevents records sharing a declared group from crossing split boundaries.
+    It cannot establish that the supplied grouping columns represent truly
+    independent experimental units.
+    """
+    groups = np.asarray(grouping_values, dtype=float)
+    if groups.ndim != 2 or groups.shape[0] < 6 or groups.shape[1] < 1:
+        raise ValueError("grouping_values must be a 2D array with at least six rows")
+    if not np.isfinite(groups).all():
+        raise ValueError("grouping_values must contain only finite values")
+    if not 0.0 < test_fraction < 0.5 or not 0.0 < validation_fraction < 0.5:
+        raise ValueError("test_fraction and validation_fraction must be between 0 and 0.5")
+    if test_fraction + validation_fraction >= 0.8:
+        raise ValueError("test and validation fractions must leave at least 20% for training")
+    _, inverse = np.unique(groups, axis=0, return_inverse=True)
+    group_count = int(inverse.max()) + 1
+    if group_count < 3:
+        raise ValueError("at least three distinct groups are required")
+    rng = np.random.default_rng(random_state)
+    order = rng.permutation(group_count)
+    test_count = max(1, int(round(group_count * test_fraction)))
+    validation_count = max(1, int(round(group_count * validation_fraction)))
+    if test_count + validation_count >= group_count:
+        raise ValueError("group split leaves no training groups")
+    test_groups = order[:test_count]
+    validation_groups = order[test_count:test_count + validation_count]
+    test_mask = np.isin(inverse, test_groups)
+    validation_mask = np.isin(inverse, validation_groups)
+    train = np.flatnonzero(~test_mask & ~validation_mask).astype(np.int64)
+    validation = np.flatnonzero(validation_mask).astype(np.int64)
+    test = np.flatnonzero(test_mask).astype(np.int64)
+    if min(train.size, validation.size, test.size) == 0:
+        raise ValueError("group split produced an empty partition")
+    return DataSplit(train, validation, test, "grouped")
