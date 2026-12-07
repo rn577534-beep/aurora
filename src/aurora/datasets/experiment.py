@@ -49,6 +49,7 @@ class ProvenanceLinearExperimentReport:
     refitted_on_validation: bool
     refitted_on_test: bool
     model_sha256: str
+    experiment_sha256: str
     limitations: tuple[str, ...]
 
     def to_dict(self) -> dict[str, object]:
@@ -193,28 +194,34 @@ def run_provenance_linear_experiment(
     split_sha256 = hashlib.sha256(
         json.dumps(split_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+    feature_quantities = tuple(sorted(
+        quantity for quantity, role in zip(quantities, roles, strict=True)
+        if role == "feature"
+    ))
     model_payload = {
+        "feature_quantities": list(feature_quantities),
+        "target_quantity": target_quantities[0],
+        "selected_alpha": selected_alpha,
+        "coefficients": [float(value) for value in coefficients],
+        "intercept": intercept,
+    }
+    model_sha256 = hashlib.sha256(
+        json.dumps(model_payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    experiment_payload = {
         "experiment_id": experiment_id,
         "dataset_id": integrity.dataset_id,
         "manifest_sha256": split.manifest_sha256,
         "data_sha256": integrity.actual_sha256,
         "split_sha256": split_sha256,
-        "feature_quantities": [
-            quantity for quantity, role in sorted(
-                zip(quantities, roles, strict=True), key=lambda pair: pair[0]
-            ) if role == "feature"
-        ],
-        "target_quantity": target_quantities[0],
-        "selected_alpha": selected_alpha,
-        "coefficients": [float(value) for value in coefficients],
-        "intercept": intercept,
-        "training_seed": seed,
-        "group_columns": list(split.group_columns),
+        "split_seed": seed,
         "split_fractions": list(split.fractions),
+        "group_columns": list(split.group_columns),
         "alpha_grid": sorted(float(alpha) for alpha in alpha_grid),
+        "model_sha256": model_sha256,
     }
-    model_sha256 = hashlib.sha256(
-        json.dumps(model_payload, sort_keys=True, separators=(",", ":")).encode()
+    experiment_sha256 = hashlib.sha256(
+        json.dumps(experiment_payload, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     group_counts = dict(split.group_counts)
     return ProvenanceLinearExperimentReport(
@@ -226,10 +233,7 @@ def run_provenance_linear_experiment(
         split_seed=seed,
         split_fractions=split.fractions,
         group_columns=split.group_columns,
-        feature_quantities=tuple(sorted(
-            quantity for quantity, role in zip(quantities, roles, strict=True)
-            if role == "feature"
-        )),
+        feature_quantities=feature_quantities,
         target_quantity=target_quantities[0],
         train_rows=len(train_index),
         validation_rows=len(validation_index),
@@ -248,6 +252,7 @@ def run_provenance_linear_experiment(
         refitted_on_validation=False,
         refitted_on_test=False,
         model_sha256=model_sha256,
+        experiment_sha256=experiment_sha256,
         limitations=(
             "The model family is a linear/ridge baseline, not AURORA symbolic discovery.",
             "Only declared group/identifier metadata is enforced by the split.",
