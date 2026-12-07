@@ -548,7 +548,15 @@ def run_autonomous_discovery(
                 parent_search_id=left.search_id,
                 mutation=mutation_kind,
                 degree=max(
-                    (len(term.indices) for term in child_terms if term.kind == "polynomial"),
+                    (
+                        len(term.indices)
+                        if term.kind in {
+                            "polynomial", "sin_product", "tanh_product",
+                            "exp_neg_product_square",
+                        }
+                        else 1
+                        for term in child_terms
+                    ),
                     default=1,
                 ),
                 sparsity_threshold=min(left.sparsity_threshold, right.sparsity_threshold),
