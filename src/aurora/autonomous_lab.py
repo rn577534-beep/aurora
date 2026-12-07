@@ -242,8 +242,9 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
             ]),
         )
     raise ValueError(
-        "unknown virtual environment; choose generated, exponential_decay, "
-        "logistic_growth, damped_oscillator, sinusoidal_dynamics, coupled_nonlinear, or coupled_nonlinear_shifted"
+        "unknown virtual environment; choose evolved_generated, generated, "
+        "exponential_decay, logistic_growth, damped_oscillator, "
+        "sinusoidal_dynamics, coupled_nonlinear, or coupled_nonlinear_shifted"
     )
 
 
