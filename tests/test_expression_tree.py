@@ -148,3 +148,44 @@ def test_sparse_expression_basis_never_accepts_test_split():
         discover_expression_basis(
             train, np.ones(40), validation, np.ones(19)
         )
+
+
+def test_expression_basis_applies_recursive_si_filter_and_coefficient_units():
+    from aurora.constraints.dimensions import Dimension
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    length = Dimension.base("length")
+    time = Dimension.base("time")
+    train = np.linspace(-1.0, 1.0, 120).reshape(-1, 1)
+    validation = np.linspace(-0.9, 0.9, 60).reshape(-1, 1)
+    train_target = -0.5 * train[:, 0]
+    validation_target = -0.5 * validation[:, 0]
+    fit = discover_expression_basis(
+        train,
+        train_target,
+        validation,
+        validation_target,
+        max_terms=2,
+        state_dimensions=(length,),
+        target_dimension=length / time,
+    )
+    assert fit.feature_dimensions is not None
+    assert fit.coefficient_dimensions is not None
+    assert all(feature.op not in {"sin", "cos", "tanh", "exp_neg_square"} for feature in fit.features)
+    assert all(
+        coefficient_dimension * feature_dimension == length / time
+        for coefficient_dimension, feature_dimension
+        in zip(fit.coefficient_dimensions, fit.feature_dimensions, strict=True)
+    )
+
+
+def test_expression_basis_requires_both_si_dimension_arguments():
+    from aurora.constraints.dimensions import Dimension
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    states = np.ones((20, 1))
+    with pytest.raises(ValueError, match="supplied together"):
+        discover_expression_basis(
+            states, np.ones(20), states, np.ones(20),
+            state_dimensions=(Dimension.base("length"),),
+        )
