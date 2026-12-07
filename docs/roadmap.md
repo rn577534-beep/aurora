@@ -35,6 +35,7 @@
 - [x] Source independence and derivation graph (declared metadata only)
 - [x] Sequential transformation audit trail with content-digest continuity checks
 - [x] Per-dataset evaluation with macro and worst-case reporting
+- [x] Paired per-split RMSE comparison and directional stability summary (descriptive; no inferential confidence claims)
 - [ ] Automated benchmark report generation
 - [ ] Verified source/license validation
 - [x] Numeric CSV ingestion with exact-file SHA-256 fingerprint
