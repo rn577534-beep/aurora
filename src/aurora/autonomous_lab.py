@@ -130,7 +130,7 @@ def _feature_names(
         if term.kind == "constant":
             names.append("1")
         elif term.kind == "polynomial":
-            names.append("*".join(state_names[index] for index in term.indices))
+            counts = [term.indices.count(index) for index in range(len(state_names))]\n            names.append("*".join(\n                name if power == 1 else f"{name}^{power}"\n                for name, power in zip(state_names, counts, strict=True) if power\n            ))
         else:
             names.append(f"{term.kind}({state_names[term.indices[0]]})")
     return tuple(names)
