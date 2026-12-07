@@ -433,7 +433,7 @@ def run_autonomous_discovery(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
             "The allowlisted grammar includes polynomial interactions and a small set of bounded nonlinear transforms; it does not search arbitrary mathematical expressions, nested trees, or unrestricted symbolic programs.",
             "Nonlinear transforms require dimensionless state inputs when SI metadata is supplied; dimensioned states are excluded from those transforms.",
-            "Sparsity mutations are deterministic threshold variants, not an unconstrained evolutionary algorithm.",
+            "Structural mutations greedily add or remove one allowlisted feature at a time using a BIC-like training score; this is bounded local search, not an unconstrained evolutionary algorithm.",
             "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
             "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
