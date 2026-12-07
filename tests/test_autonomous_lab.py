@@ -10,6 +10,7 @@ from aurora.autonomous_lab import run_autonomous_discovery, run_virtual_discover
         ("exponential_decay", {"x"}),
         ("logistic_growth", {"population", "population^2"}),
         ("damped_oscillator", {"position", "velocity"}),
+        ("sinusoidal_dynamics", {"sin(phase)"}),
     ],
 )
 def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
