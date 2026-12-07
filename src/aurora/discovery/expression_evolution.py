@@ -96,7 +96,13 @@ def _training_score(
     design = np.column_stack((np.ones(values.size), values))
     coefficients = np.linalg.lstsq(design, target, rcond=None)[0]
     residual = target - design @ coefficients
-    return float(np.mean(np.square(residual)))
+    mse = float(np.mean(np.square(residual)))
+    # A BIC-like training-only objective discourages structurally large trees.
+    # Node count is a complexity proxy, not a formal count of free parameters.
+    return float(
+        values.size * np.log(max(mse, np.finfo(float).tiny))
+        + tree.node_count * np.log(max(values.size, 2))
+    )
 
 
 def evolve_expression_trees(
