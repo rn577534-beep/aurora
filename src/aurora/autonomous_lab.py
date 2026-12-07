@@ -153,11 +153,14 @@ def _fit_candidate(
     active = np.any(np.abs(coefficients) > 1e-9 * scale, axis=1)
     if not np.any(active):
         raise ValueError("candidate search produced an empty equation")
-    coefficients[~active] = 0.0
-    coefficients[active] = np.linalg.lstsq(design[:, active], derivatives, rcond=None)[0]
-    prediction = design @ coefficients
+    compact_coefficients = np.linalg.lstsq(design[:, active], derivatives, rcond=None)[0]
+    prediction = design[:, active] @ compact_coefficients
     rmse = float(np.sqrt(np.mean((derivatives - prediction) ** 2)))
-    return coefficients, tuple(term for term, keep in zip(terms, active, strict=True) if keep), rmse
+    return (
+        compact_coefficients,
+        tuple(term for term, keep in zip(terms, active, strict=True) if keep),
+        rmse,
+    )
 
 
 def _make_rhs(
