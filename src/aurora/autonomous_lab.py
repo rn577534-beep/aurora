@@ -16,15 +16,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 
-VectorField = Callable[[NDArray[np.float64]], NDArray[np.float64]]
-
-
 @dataclass(frozen=True)
 class VirtualSystem:
     name: str
     state_names: tuple[str, ...]
     parameters: dict[str, float]
-    rhs: VectorField
+    rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     initial_condition: Callable[[np.random.Generator], NDArray[np.float64]]
 
 
@@ -91,7 +88,7 @@ def _system(name: str) -> VirtualSystem:
     )
 
 
-def _rk4(rhs: VectorField, initial: NDArray[np.float64], dt: float, steps: int) -> NDArray[np.float64]:
+def _rk4(rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]], initial: NDArray[np.float64], dt: float, steps: int) -> NDArray[np.float64]:
     states = np.empty((steps + 1, initial.size), dtype=float)
     states[0] = initial
     for index in range(steps):
@@ -166,7 +163,7 @@ def _fit_candidate(
 def _make_rhs(
     coefficients: NDArray[np.float64],
     active_terms: Sequence[tuple[int, ...]],
-) -> VectorField:
+) -> Callable[[NDArray[np.float64]], NDArray[np.float64]]:
     def rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
         row = _features(state.reshape(1, -1), active_terms)
         return (row @ coefficients).reshape(-1)
@@ -214,7 +211,7 @@ def _generate_split(
 
 
 def _rollout_rmse(
-    rhs: VectorField,
+    rhs: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     system: VirtualSystem,
     initial_conditions: Sequence[NDArray[np.float64]],
     *,
