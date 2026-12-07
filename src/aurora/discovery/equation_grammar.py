@@ -54,7 +54,7 @@ def build_feature_library(
     *,
     include_nonlinear_transforms: bool = True,
 ) -> tuple[FeatureTerm, ...]:
-    """Build polynomial and optional bounded nonlinear features."""
+    """Build polynomial and optional domain-safe nonlinear features."""
     if state_count < 1 or not 1 <= max_degree <= 3:
         raise ValueError("state_count must be positive and max_degree must be 1..3")
     terms: list[FeatureTerm] = [FeatureTerm("constant", ())]
