@@ -56,6 +56,7 @@ class AutonomousDiscoveryReport:
     state_names: tuple[str, ...]
     generated_trajectories: dict[str, int]
     candidate_trials: tuple[ModelTrial, ...]
+    finalist_search_ids: tuple[str, ...]
     selected_degree: int
     selected_equations: tuple[str, ...]
     selected_active_terms: tuple[str, ...]
@@ -288,6 +289,7 @@ def run_autonomous_discovery(
     derivative_polynomial_degree: int = 3,
     state_dimensions: dict[str, Dimension] | None = None,
     time_dimension: Dimension | None = None,
+    population_size: int = 24,
 ) -> AutonomousDiscoveryReport:
     """Create a virtual lab, search/mutate equations, and test model rollouts.
 
@@ -308,6 +310,11 @@ def run_autonomous_discovery(
         raise ValueError("dt and duration must be finite and positive")
     if not np.isfinite(measurement_noise_std) or measurement_noise_std < 0:
         raise ValueError("measurement_noise_std must be finite and non-negative")
+    if (
+        not isinstance(population_size, int) or isinstance(population_size, bool)
+        or not 2 <= population_size <= 128
+    ):
+        raise ValueError("population_size must be an integer from 2 through 128")
     if any(
         not isinstance(count, int) or count < 2
         for count in (training_trajectories, validation_trajectories, test_trajectories)
@@ -383,15 +390,50 @@ def run_autonomous_discovery(
         )
         fitted.append((candidate.coefficients, candidate.terms, candidate_rhs))
 
-    selected_index = min(
-        range(len(trials)),
+    # Build a structurally diverse finalist population. Candidates with
+    # identical active-term signatures compete for one slot; the validation
+    # score, not the training fit, decides which representative survives.
+    # This prevents many threshold variants of the same equation from
+    # monopolizing the final selection budget.
+    representatives: dict[tuple[int, tuple[str, ...]], int] = {}
+    for index, trial in enumerate(trials):
+        signature = (trial.degree, tuple(sorted(trial.active_terms)))
+        previous = representatives.get(signature)
+        key = (
+            trial.validation_rollout_rmse,
+            trial.active_term_count,
+            trial.degree,
+            trial.sparsity_threshold,
+            trial.search_id,
+        )
+        if previous is None:
+            representatives[signature] = index
+        else:
+            previous_trial = trials[previous]
+            previous_key = (
+                previous_trial.validation_rollout_rmse,
+                previous_trial.active_term_count,
+                previous_trial.degree,
+                previous_trial.sparsity_threshold,
+                previous_trial.search_id,
+            )
+            if key < previous_key:
+                representatives[signature] = index
+    finalist_indices = sorted(
+        representatives.values(),
         key=lambda index: (
             trials[index].validation_rollout_rmse,
             trials[index].active_term_count,
             trials[index].degree,
             trials[index].sparsity_threshold,
+            trials[index].search_id,
         ),
-    )
+    )[:population_size]
+    if not finalist_indices or not np.isfinite(
+        [trials[index].validation_rollout_rmse for index in finalist_indices]
+    ).any():
+        raise RuntimeError("all equation candidates failed validation rollouts")
+    selected_index = finalist_indices[0]
     selected_coefficients, selected_terms, selected_rhs = fitted[selected_index]
     try:
         final_test_rmse = _rollout_rmse(
@@ -410,6 +452,7 @@ def run_autonomous_discovery(
             "test": test_trajectories,
         },
         candidate_trials=tuple(trials),
+        finalist_search_ids=tuple(trials[index].search_id for index in finalist_indices),
         selected_degree=trials[selected_index].degree,
         selected_equations=trials[selected_index].equations,
         selected_active_terms=_feature_names(selected_terms, system.state_names),
@@ -417,8 +460,10 @@ def run_autonomous_discovery(
         integration_step=dt,
         integration_steps=steps,
         selection_rule=(
-            "lowest validation rollout RMSE; ties prefer fewer active terms, "
-            "lower degree, then lower sparsity threshold"
+            f"deduplicate identical (degree, active-term) structures; retain at most "
+            f"{population_size} structurally diverse finalists; select lowest validation "
+            "rollout RMSE, with ties preferring fewer active terms, lower degree, "
+            "lower sparsity threshold, then stable search ID"
         ),
         measurement_noise_std=measurement_noise_std,
         derivative_estimation=(
@@ -433,7 +478,7 @@ def run_autonomous_discovery(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
             "The allowlisted grammar includes polynomial interactions and a small set of bounded nonlinear transforms; it does not search arbitrary mathematical expressions, nested trees, or unrestricted symbolic programs.",
             "Nonlinear transforms require dimensionless state inputs when SI metadata is supplied; dimensioned states are excluded from those transforms.",
-            "Structural mutations greedily add or remove one allowlisted feature at a time using a BIC-like training score; this is bounded local search, not an unconstrained evolutionary algorithm.",
+            "Structural mutations greedily add, remove, or replace one allowlisted feature using a BIC-like training score; finalist diversity is enforced by unique degree/term signatures, not a full multi-generation evolutionary algorithm.",
             "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
             "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
