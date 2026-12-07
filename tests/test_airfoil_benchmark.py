@@ -1,6 +1,6 @@
 import numpy as np
 
-from scripts.benchmark_airfoil_real_data import _regression_baselines
+from aurora.baselines import regression_baselines
 
 
 def test_grouped_baselines_use_training_only_statistics_and_score_same_holdout():
@@ -10,7 +10,7 @@ def test_grouped_baselines_use_training_only_statistics_and_score_same_holdout()
     train = np.arange(60)
     test = np.arange(60, 80)
 
-    results = _regression_baselines(features, target, train, test)
+    results = regression_baselines(features, target, train, test, target_unit="db")
 
     assert set(results) == {"train_mean", "linear_least_squares"}
     assert results["linear_least_squares"]["test_rmse_db"] < 1e-10
