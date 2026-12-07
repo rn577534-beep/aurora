@@ -53,6 +53,7 @@ def test_end_to_end_experiment_uses_group_disjoint_partitions_and_validation_sel
     assert report.refitted_on_validation is False
     assert report.refitted_on_test is False
     assert len(report.model_sha256) == 64
+    assert len(report.split_sha256) == 64
     assert len(report.data_sha256) == 64
     assert len(report.manifest_sha256) == 64
     assert report == run_provenance_linear_experiment(
