@@ -21,3 +21,18 @@ jobs:
         run: python -m pytest
       - name: Lint
         run: ruff check .
+
+  analytics-optional:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install optional analytics dependencies
+        run: python -m pip install -e ".[dev,analytics]"
+      - name: Test DuckDB and Polars dataset analytics
+        run: python -m pytest tests/test_dataset_analytics.py
+      - name: Lint
+        run: ruff check src/aurora/datasets/analytics.py tests/test_dataset_analytics.py
