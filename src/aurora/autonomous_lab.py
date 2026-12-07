@@ -24,6 +24,11 @@ from aurora.discovery.equation_grammar import (
     search_equation_candidates,
 )
 from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
+from aurora.discovery.expression_tree import (
+    ExpressionBasisFit,
+    discover_expression_basis,
+    evaluate_expression,
+)
 
 
 @dataclass(frozen=True)
@@ -132,9 +137,27 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
             rhs=lambda y: np.array([-0.7 * np.sin(y[0])], dtype=float),
             initial_condition=lambda rng: np.array([rng.uniform(-2.4, 2.4)]),
         )
+    if name == "coupled_nonlinear":
+        return VirtualSystem(
+            name=name,
+            state_names=("x", "y"),
+            parameters={
+                "x_damping": 0.35,
+                "y_damping": 0.28,
+                "x_coupling": 0.12,
+                "y_coupling": 0.10,
+            },
+            rhs=lambda state: np.array([
+                -0.35 * state[0] + 0.12 * np.tanh(state[0] * state[1]),
+                -0.28 * state[1] + 0.10 * np.sin(state[0] * state[1]),
+            ], dtype=float),
+            initial_condition=lambda rng: np.array([
+                rng.uniform(-1.0, 1.0), rng.uniform(-0.9, 0.9)
+            ]),
+        )
     raise ValueError(
         "unknown virtual environment; choose generated, exponential_decay, "
-        "logistic_growth, damped_oscillator, or sinusoidal_dynamics"
+        "logistic_growth, damped_oscillator, sinusoidal_dynamics, or coupled_nonlinear"
     )
 
 
@@ -767,4 +790,145 @@ def evaluate_model_transfer(
         rollout_rmse=score,
         transferred_without_refitting=True,
         failure_reason=reason,
+    )
+
+
+@dataclass(frozen=True)
+class AutonomousTreeDiscoveryReport:
+    environment: str
+    seed: int
+    state_names: tuple[str, ...]
+    equations: tuple[str, ...]
+    selected_terms: tuple[tuple[str, ...], ...]
+    training_derivative_rmse: tuple[float, ...]
+    validation_derivative_rmse: tuple[float, ...]
+    validation_rollout_rmse: float
+    final_test_rollout_rmse: float
+    candidate_features_per_equation: tuple[int, ...]
+    integration_step: float
+    integration_steps: int
+    selection_rule: str
+    limitations: tuple[str, ...]
+
+
+def run_expression_tree_virtual_discovery(
+    environment: str = "coupled_nonlinear",
+    *,
+    seed: int = 42,
+    dt: float = 0.025,
+    duration: float = 2.0,
+    training_trajectories: int = 16,
+    validation_trajectories: int = 6,
+    test_trajectories: int = 6,
+    max_terms_per_equation: int = 3,
+    max_candidates: int = 96,
+) -> AutonomousTreeDiscoveryReport:
+    """Discover multi-term expression-tree ODEs and test them in simulation.
+
+    Each state derivative gets a sparse sum of allowlisted expression trees.
+    Coefficients are jointly fitted on training observations; validation
+    derivatives choose model size; validation rollouts audit the assembled
+    vector field; untouched test trajectories are scored once at the end.
+    """
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if not np.isfinite(dt) or dt <= 0 or not np.isfinite(duration) or duration <= 0:
+        raise ValueError("dt and duration must be finite and positive")
+    if any(
+        not isinstance(count, int) or isinstance(count, bool) or count < 2
+        for count in (training_trajectories, validation_trajectories, test_trajectories)
+    ):
+        raise ValueError("each split requires at least two trajectories")
+    if not isinstance(max_terms_per_equation, int) or isinstance(max_terms_per_equation, bool) or not 1 <= max_terms_per_equation <= 8:
+        raise ValueError("max_terms_per_equation must be from 1 through 8")
+    if not isinstance(max_candidates, int) or isinstance(max_candidates, bool) or not 1 <= max_candidates <= 256:
+        raise ValueError("max_candidates must be from 1 through 256")
+    steps_float = duration / dt
+    steps = int(round(steps_float))
+    if steps < 2 or not np.isclose(steps * dt, duration, rtol=1e-9, atol=1e-12):
+        raise ValueError("duration must be an integer multiple of dt with at least two steps")
+    total_steps = steps * (training_trajectories + validation_trajectories + test_trajectories)
+    if total_steps > 250_000:
+        raise ValueError("virtual lab resource limit exceeded (250,000 integration steps)")
+
+    system = _system(environment, seed=seed)
+    seed_sequence = np.random.SeedSequence(seed)
+    train_seed, validation_seed, test_seed = seed_sequence.spawn(3)
+    train_states, train_derivatives, _ = _generate_split(
+        system, rng=np.random.default_rng(train_seed),
+        trajectory_count=training_trajectories, dt=dt, steps=steps,
+    )
+    validation_states, validation_derivatives, validation_trajectories_data = _generate_split(
+        system, rng=np.random.default_rng(validation_seed),
+        trajectory_count=validation_trajectories, dt=dt, steps=steps,
+    )
+    _, _, test_trajectories_data = _generate_split(
+        system, rng=np.random.default_rng(test_seed),
+        trajectory_count=test_trajectories, dt=dt, steps=steps,
+    )
+    validation_initial = tuple(trajectory[0].copy() for trajectory in validation_trajectories_data)
+    test_initial = tuple(trajectory[0].copy() for trajectory in test_trajectories_data)
+
+    fits: list[ExpressionBasisFit] = []
+    for output_index in range(len(system.state_names)):
+        fits.append(discover_expression_basis(
+            train_states,
+            train_derivatives[:, output_index],
+            validation_states,
+            validation_derivatives[:, output_index],
+            max_terms=max_terms_per_equation,
+            max_depth=3,
+            max_nodes=4,
+            max_candidates=max_candidates,
+        ))
+
+    def discovered_rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
+        row = state.reshape(1, -1)
+        values = []
+        for fit in fits:
+            values.append(sum(
+                coefficient * float(evaluate_expression(feature, row)[0])
+                for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+            ))
+        return np.asarray(values, dtype=float)
+
+    validation_rollout_rmse = _rollout_rmse(
+        discovered_rhs, system, validation_initial, dt=dt, steps=steps
+    )
+    test_rollout_rmse = _rollout_rmse(
+        discovered_rhs, system, test_initial, dt=dt, steps=steps
+    )
+    equations = tuple(
+        f"d({state_name})/dt = " + " + ".join(
+            f"{coefficient:.8g}*{feature.canonical()}"
+            for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+        )
+        for state_name, fit in zip(system.state_names, fits, strict=True)
+    )
+    return AutonomousTreeDiscoveryReport(
+        environment=system.name,
+        seed=seed,
+        state_names=system.state_names,
+        equations=equations,
+        selected_terms=tuple(
+            tuple(feature.canonical() for feature in fit.features) for fit in fits
+        ),
+        training_derivative_rmse=tuple(fit.training_rmse for fit in fits),
+        validation_derivative_rmse=tuple(fit.validation_rmse for fit in fits),
+        validation_rollout_rmse=validation_rollout_rmse,
+        final_test_rollout_rmse=test_rollout_rmse,
+        candidate_features_per_equation=tuple(fit.candidate_count for fit in fits),
+        integration_step=dt,
+        integration_steps=steps,
+        selection_rule=(
+            "greedy residual-correlation basis growth on training data; "
+            "choose each equation size by validation derivative RMSE; "
+            "evaluate assembled dynamics on validation rollouts and untouched test rollouts"
+        ),
+        limitations=(
+            "The expression grammar is finite, shallow, and allowlisted; it is not unrestricted symbolic program synthesis.",
+            "The virtual environment supplies the reference dynamics; success is simulator recovery, not discovery of a natural law.",
+            "SI dimensional filtering is not yet integrated into this multi-term tree search.",
+            "Greedy basis selection can miss interactions and is not guaranteed to find a global optimum.",
+        ),
     )
