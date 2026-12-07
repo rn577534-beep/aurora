@@ -704,9 +704,10 @@ For a collection of CSV/manifest pairs,
 split_datasets_by_lineage(manifest_paths, ...) first verifies every pair,
 then connects datasets sharing declared upstream source IDs, collection,
 study, laboratory, batch, archive/workbook/extracted-data hashes, or source
-archive URL. It also reads columns marked group or identifier and links files
-that share a value under the same semantic column quantity (for example, a
-subject or specimen key). Each connected component is assigned wholly to
+archive URL. It also reads columns marked group and links files that share a
+value under the same semantic column quantity (for example, a subject or
+specimen key). Identifier columns are used within a CSV, but are not compared
+across files because record IDs are often only locally unique. Each connected component is assigned wholly to
 train, validation, or test. This prevents derived copies, shared subjects, and
 datasets from the same declared experiment from leaking across partitions.
 
@@ -744,7 +745,7 @@ python scripts/split_datasets_by_lineage.py \
 
 The collection splitter also compares row-level group/identifier values across
 files using their semantic quantity names. If two CSV files contain the same
-subject or specimen identifier, their datasets are joined into one indivisible
+subject or specimen group value, their datasets are joined into one indivisible
 lineage component even when their study IDs differ. Within a single CSV,
 sharing any declared group/identifier value joins the corresponding rows
 transitively; a unique record ID therefore does not break apart rows belonging
