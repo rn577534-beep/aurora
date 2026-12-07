@@ -11,8 +11,9 @@ provided by a caller.
 2. Generates separate training, validation, and final test trajectories from
    independently sampled initial conditions.
 3. Builds an allowlisted equation grammar containing constants, polynomial
-   interactions through degree three, and sine/cosine transforms of state
-   variables.
+   interactions through degree three, and six state transforms: sine, cosine,
+   hyperbolic tangent, Gaussian-shaped exponential, log-one-plus-square, and
+   a saturating rational transform.
 4. Fits candidate vector fields with sequential thresholded least squares.
 5. Mutates candidate sparsity by trying a bounded sequence of thresholds.
    Each candidate records a search ID, its parent candidate, and the mutation.
@@ -72,9 +73,13 @@ noisy mode estimates derivatives from corrupted samples; real experimental
 data may also have unknown calibration, correlated noise, missing variables,
 and latent states.
 
-The candidate grammar currently includes polynomial interactions, sine, and
-cosine terms only. It does not search arbitrary expressions, rational
-functions, partial differential equations, or unrestricted symbolic programs.
+The candidate grammar now includes polynomial interactions and a small set of
+explicitly allowlisted transforms (`sin`, `cos`, `tanh`, `exp(-x²)`,
+`log(1+x²)`, and `x/(1+x²)`). These features extend structural coverage beyond
+polynomials, but are still single-variable transforms rather than arbitrary
+nested expression trees. It does not search general rational functions,
+partial differential equations, or unrestricted symbolic programs. With SI
+metadata supplied, transforms are admitted only for dimensionless state inputs.
 Threshold variants provide deterministic sparsity refinement, not a general
 evolutionary or reinforcement-learning researcher.
 
