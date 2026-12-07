@@ -24,7 +24,7 @@ def test_review_identifies_candidate_that_beats_baseline_and_reports_conditionin
 def test_review_flags_candidate_that_loses_to_baseline():
     y = np.linspace(0.0, 1.0, 30)
     report = review_candidate_predictions(
-        y, np.zeros_like(y), y, parameter_count=2
+        y, np.zeros_like(y), y + 0.05, parameter_count=2
     )
     assert report.assessment == "weak_on_supplied_holdout"
     assert report.skill_vs_baseline < 0
