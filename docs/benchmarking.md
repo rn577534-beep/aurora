@@ -627,3 +627,17 @@ ambiguous provenance, and 0 means no overlap was detected among the declared
 fields checked. Exit code 0 does **not** certify independent sampling;
 the report always keeps safe_for_independent_holdout false pending independent
 experimental-design review.
+
+
+### Independence audit is enforced by frozen evaluators
+
+Both frozen cross-dataset evaluators now run the independence auditor before
+fitting/scoring. If it finds shared upstream provenance, matching collection,
+study or batch identifiers, shared group/record IDs, or normalized row overlap,
+the evaluation is rejected. If the audit finds no direct conflict but provenance
+is incomplete (for example, missing group IDs or shared-laboratory ambiguity),
+the evaluator may produce a score but embeds the full warning report and sets
+independent_holdout_verified to false. A score under that condition is only a
+cross-file transfer diagnostic, not evidence from a verified independent
+holdout. The system never upgrades a clean metadata scan into a proof of
+independent sampling.
