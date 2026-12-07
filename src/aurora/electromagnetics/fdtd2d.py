@@ -153,7 +153,9 @@ def simulate_fdtd_2d_tmz(
         hy[step] += (config.dt / (mu * config.dx)) * (
             ez[step, 1:, :] - ez[step, :-1, :]
         )
-        ez[step + 1, 1:-1, 1:-1] += (config.dt / eps) * (
+        ez[step + 1, 1:-1, 1:-1] = ez[step, 1:-1, 1:-1] + (
+            config.dt / eps
+        ) * (
             (hy[step, 1:, 1:-1] - hy[step, :-1, 1:-1]) / config.dx
             - (hx[step, 1:-1, 1:] - hx[step, 1:-1, :-1]) / config.dy
         )
