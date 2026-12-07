@@ -94,3 +94,22 @@ def test_manifest_verifier_detects_ragged_csv_rows(tmp_path):
 
     assert not report.verified
     assert "row_width_matches_header" in report.errors
+
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"collection_id": ""},
+        {"study_id": 7},
+        {"laboratory_id": ""},
+        {"batch_id": ""},
+        {"upstream_source_ids": "not-a-list"},
+        {"upstream_source_ids": ["source-a", "source-a"]},
+        {"upstream_source_ids": [""]},
+    ],
+)
+def test_manifest_rejects_malformed_independence_metadata(tmp_path, override):
+    manifest, data = _write_pair(tmp_path, manifest_overrides=override)
+    with pytest.raises(ValueError):
+        verify_dataset_manifest(manifest, data)
