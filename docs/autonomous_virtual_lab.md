@@ -256,3 +256,18 @@ diagnostic rather than a complete physical uncertainty budget.
 The no-refit transfer evaluator now records an explicit failure reason when
 the target rollout diverges, becomes non-finite, or otherwise fails. A failed
 rollout is reported with infinite RMSE rather than being silently omitted.
+
+
+## Structural expression-tree evolution
+
+Expression-basis discovery now augments its finite initial grammar with a bounded
+structural evolutionary search. Mutations can replace variable leaves, wrap
+subtrees in allowlisted unary operations, construct addition/multiplication
+nodes, or simplify by selecting a child. Crossover exchanges subtrees between
+parents. Every candidate is checked against maximum depth/node limits and is
+interpreted by the existing allowlisted evaluator; generated source is never
+executed. The seeded population and train-only one-feature least-squares loss
+make the search reproducible. Validation observations are reserved for the
+subsequent sparse-basis size selection. This is bounded grammar search, not
+unrestricted symbolic program synthesis, and train-only fitness can still
+favor overfit structures; untouched test data remains necessary.
