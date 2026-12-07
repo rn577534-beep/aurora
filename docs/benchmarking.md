@@ -78,6 +78,59 @@ validated the official UCI data, executed all 10 comparisons, and uploaded the
 (CSV, provenance manifest, and JSON report; 30-day retention).
 
 
+
+## Second real experimental dataset: UCI Concrete Compressive Strength
+
+AURORA now acquires the official UCI Concrete Compressive Strength workbook
+(dataset 165), containing 1,030 observations, eight quantitative inputs and
+compressive-strength target in MPa. The input units are kg/m³ for seven mixture
+ingredients and days for age. UCI declares CC BY 4.0 and cites Yeh (1998),
+DOI [10.24432/C5PK67](https://doi.org/10.24432/C5PK67). See the
+[official UCI dataset record](https://archive.ics.uci.edu/dataset/165/concrete-compressive-strength).
+
+Install the optional XLS reader and run:
+
+```bash
+pip install -e ".[datasets]"
+python scripts/fetch_concrete_dataset.py
+python scripts/benchmark_concrete_real_data.py --repeats 10
+```
+
+The fetcher records archive, workbook and normalized-CSV SHA-256 hashes,
+retrieval timestamp, citation, declared license, columns and units. The split
+holds out complete identical ingredient recipes, so multiple ages for an
+identical recipe stay together. The source does not provide specimen, batch or
+laboratory IDs; recipe grouping cannot establish independent specimens or
+independent laboratories.
+
+### Two-domain benchmark executed (2026-12-07)
+
+GitHub Actions [run 47745298186](https://github.com/rn577534-beep/aurora/actions/runs/47745298186)
+successfully downloaded, validated and evaluated both datasets. Ten repeated
+grouped holdouts compared the training-mean predictor, standardized ordinary
+least squares, and AURORA degree-2 sparse polynomial discovery.
+
+| Dataset / model | Median held-out RMSE | Median held-out R² |
+|---|---:|---:|
+| Airfoil — training mean | 6.9215 dB | -0.0049 |
+| Airfoil — linear least squares | 4.8984 dB | 0.4977 |
+| Airfoil — AURORA sparse polynomial | 4.3100 dB | 0.6184 |
+| Concrete — training mean | 16.2769 MPa | -0.0151 |
+| Concrete — linear least squares | 10.3519 MPa | 0.6047 |
+| Concrete — AURORA sparse polynomial | 7.8619 MPa | 0.7742 |
+
+For this concrete dataset and split protocol, AURORA's median RMSE was about
+24.1% lower than the generic linear baseline. This is a predictive comparison,
+not proof that the selected polynomial terms are concrete constitutive laws.
+No domain-expert concrete constitutive baseline is included, and this dataset
+must not be used to certify mixture suitability or structural safety.
+
+The combined artifact includes both normalized CSV files, provenance
+manifests, per-repeat scores and JSON reports:
+[download benchmark artifact](https://github.com/rn577534-beep/aurora/actions/runs/47745298186/artifacts/16027552520).
+The workflow ran 130 automated tests and Ruff successfully before the real-data
+runs.
+
 ## 2D TMz solver verification
 
 The 2D solver supports an optional first-order Mur absorbing boundary
