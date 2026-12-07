@@ -130,6 +130,7 @@ def run_frozen_linear_cross_dataset_evaluation(
         target_x[:, index] * scales[quantity]
         for index, quantity in enumerate(target_feature_quantities)
     ])
+    target_y = target_y * scales[gate.target_quantity or ""]
 
     design = np.column_stack((np.ones(source_x.shape[0]), source_x))
     if np.linalg.matrix_rank(design) < design.shape[1]:
