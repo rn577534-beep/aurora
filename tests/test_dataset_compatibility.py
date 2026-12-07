@@ -82,3 +82,11 @@ def test_compatibility_rejects_same_dataset_and_unknown_units(tmp_path):
     assert not report.compatible
     assert any("same dataset_id" in reason for reason in report.reasons)
     assert any("not safely convertible" in reason for reason in report.reasons)
+
+
+def test_compatibility_rejects_duplicate_semantic_quantities(tmp_path):
+    source, _ = _manifest(tmp_path, "ambiguous", "motion",
+                          quantities=("position", "position"))
+    target, _ = _manifest(tmp_path, "valid", "motion")
+    with pytest.raises(ValueError, match="duplicate"):
+        compare_dataset_compatibility(source, target)
