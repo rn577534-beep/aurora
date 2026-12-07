@@ -112,20 +112,39 @@ def frozen_model_from_report(
     )
 
 
-def save_frozen_linear_model(
-    model: FrozenLinearModel, path: str | Path
-) -> Path:
-    """Write a portable JSON artifact; no pickle or executable payload is used."""
+def _validated_model_payload(model: FrozenLinearModel) -> dict[str, object]:
+    """Validate in-memory model objects before saving or executing predictions."""
+    if (
+        isinstance(model.schema_version, bool)
+        or model.schema_version != 1
+        or not model.feature_quantities
+        or any(not isinstance(item, str) or not item for item in model.feature_quantities)
+        or not isinstance(model.target_quantity, str)
+        or not model.target_quantity
+        or len(model.feature_quantities) != len(model.coefficients)
+    ):
+        raise ValueError("frozen model metadata or schema is invalid")
+    numeric = [model.selected_alpha, model.intercept, *model.coefficients]
+    if any(not math.isfinite(value) for value in numeric) or model.selected_alpha < 0:
+        raise ValueError("frozen model contains invalid numeric parameters")
     payload = model.to_dict()
-    expected = _model_digest({
+    digest_payload = {
         "feature_quantities": payload["feature_quantities"],
         "target_quantity": payload["target_quantity"],
         "selected_alpha": payload["selected_alpha"],
         "coefficients": payload["coefficients"],
         "intercept": payload["intercept"],
-    })
-    if model.schema_version != 1 or expected != model.model_sha256:
-        raise ValueError("cannot save an invalid or modified frozen model")
+    }
+    if _model_digest(digest_payload) != model.model_sha256:
+        raise ValueError("frozen model fingerprint verification failed")
+    return payload
+
+
+def save_frozen_linear_model(
+    model: FrozenLinearModel, path: str | Path
+) -> Path:
+    """Write a portable JSON artifact; no pickle or executable payload is used."""
+    payload = _validated_model_payload(model)
     output = Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
@@ -144,7 +163,7 @@ def load_frozen_linear_model(path: str | Path) -> FrozenLinearModel:
     }
     if not isinstance(payload, dict) or set(payload) != required:
         raise ValueError("frozen model artifact has an unexpected schema")
-    if payload["schema_version"] != 1:
+    if isinstance(payload["schema_version"], bool) or payload["schema_version"] != 1:
         raise ValueError("unsupported frozen model schema version")
     features = payload["feature_quantities"]
     coefficients = payload["coefficients"]
@@ -195,16 +214,7 @@ def predict_frozen_linear_model(
         or not np.isfinite(features).all()
     ):
         raise ValueError("features must be a finite matrix with the declared column count")
-    payload = model.to_dict()
-    digest_payload = {
-        "feature_quantities": payload["feature_quantities"],
-        "target_quantity": payload["target_quantity"],
-        "selected_alpha": payload["selected_alpha"],
-        "coefficients": payload["coefficients"],
-        "intercept": payload["intercept"],
-    }
-    if _model_digest(digest_payload) != model.model_sha256:
-        raise ValueError("frozen model fingerprint verification failed")
+    _validated_model_payload(model)
     return model.intercept + features @ np.asarray(model.coefficients, dtype=float)
 
 
