@@ -173,6 +173,4 @@ errors are both reported.
 
 The basis search uses greedy residual-correlation to add terms and jointly
 refits coefficients by least squares. This is a practical bounded symbolic
-regression strategy, not exhaustive search. The current integrated tree path
-does not yet enforce SI dimensions; use the existing SI-aware feature grammar
-for dimension-constrained experiments until that limitation is addressed.
+regression strategy, not exhaustive search. The integrated tree path now accepts an explicit mapping of state names to SI dimensions. When supplied, it recursively filters candidate features: sums require equal dimensions, products compose exponents, and nonlinear functions require dimensionless arguments. It infers each derivative target dimension as state-dimension per second and records the implied coefficient dimensions for every selected term. The mapping must define every state exactly once. When no mapping is supplied, the report explicitly marks SI filtering as unapplied; the system does not guess physical units.
