@@ -194,10 +194,13 @@ def test_si_constraints_admit_composite_transform_only_for_dimensionless_product
         for candidate in candidates for term in candidate.terms
     )
     # Two states whose dimensions cancel are tested in the 2D grammar.
-    states_2d = np.column_stack([states[:, 0], states[:, 0]])
+    rng = np.random.default_rng(12)
+    states_2d = rng.uniform(0.2, 1.2, size=(120, 2))
+    product = states_2d[:, 0] * states_2d[:, 1]
+    derivatives_2d = np.column_stack([np.sin(product), np.cos(product)])
     dimensions = {"x": length, "y": inverse_length}
     candidates_2d = search_equation_candidates(
-        states_2d, np.column_stack([-states[:, 0], states[:, 0]]), ("x", "y"),
+        states_2d, derivatives_2d, ("x", "y"),
         max_degree=1, state_dimensions=dimensions,
     )
     admitted = {term.kind for item in candidates_2d for term in item.terms}
