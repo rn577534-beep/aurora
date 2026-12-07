@@ -77,6 +77,27 @@ validated the official UCI data, executed all 10 comparisons, and uploaded the
 [three-model benchmark artifact](https://github.com/rn577534-beep/aurora/actions/runs/47743768017/artifacts/16026519913)
 (CSV, provenance manifest, and JSON report; 30-day retention).
 
+
+## 2D TMz solver verification
+
+The 2D solver supports an optional first-order Mur absorbing boundary
+(`boundary_condition="mur1"`) in addition to its default PEC boundary. The
+Mur-1 update is approximate and frequency/angle dependent; corner values use
+an averaged edge estimate. It is not a PML and should not be described as
+reflection-free.
+
+The solver also accepts caller-supplied initial (E_z), (H_x), and (H_y)
+fields, with shape/finite-value checks. This enables source-free verification
+problems. The test suite includes a uniform-in-(y), right-going Gaussian plane
+pulse initialized with its staggered magnetic field and compares the computed
+electric field against the analytically translated Gaussian profile. This is
+a numerical consistency test for a special homogeneous-medium case, not a
+complete validation across angles, frequencies, materials, or boundaries.
+
+Further work remains: quantify reflection versus frequency and incidence
+angle, compare grid refinements, and validate against independent reference
+solutions before using the solver for quantitative engineering predictions.
+
 **Scientific limits:** prediction accuracy on one dataset is not a validated
 aeroacoustic law, causal explanation, proof of group independence, or evidence
 of cross-facility generalization. The dB target remains logarithmic and is not
