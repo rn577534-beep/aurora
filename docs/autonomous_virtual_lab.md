@@ -102,6 +102,23 @@ initial-condition distribution, not discovered from real experiments. Error
 labels are heuristics rather than causal explanations, and a clean probe does
 not prove general validity.
 
+### Autonomous virtual environment design
+
+`evaluate_model_across_designed_environments` creates a reproducible suite
+of fresh two-state virtual systems from the allowlisted generated ODE family.
+For each scenario, a deterministic environment seed creates new equation
+parameters, while the design engine samples bounded initial-state and global
+dynamics scales. It then evaluates the frozen source model against each
+scenario's simulator trajectories and reports per-environment and per-state
+errors, failure classifications, the mean error, and the worst environment.
+
+The suite is deliberately a stress-test generator, not a general-purpose
+physical-world builder. It currently varies two controls around one
+two-state generator; dynamics scaling changes the global time scale. No
+scenario is used to refit or select the source model, and repeating a design
+seed reproduces the same suite. Results describe only the finite synthetic
+scenario set and are not evidence of real-world robustness.
+
 ### Failure-driven targeted equation evolution
 
 `run_failure_driven_evolution` connects failure diagnostics to a bounded
