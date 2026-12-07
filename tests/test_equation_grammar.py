@@ -147,6 +147,14 @@ def test_structural_mutations_add_or_remove_terms_with_parent_lineage():
     by_id = {item.search_id: item for item in candidates}
     assert all(item.parent_search_id in by_id for item in structural)
     assert all(np.isfinite(item.training_rmse) for item in structural)
+    assert all(
+        item.mutation.startswith(("add:", "remove:", "replace:"))
+        for item in structural
+    )
+    replacements = [item for item in structural if item.mutation.startswith("replace:")]
+    for item in replacements:
+        before, after = item.mutation.removeprefix("replace:").split("->")
+        assert before and after and before != after
     assert all(item.terms and item.coefficients.shape[0] == len(item.terms) for item in structural)
 
 
