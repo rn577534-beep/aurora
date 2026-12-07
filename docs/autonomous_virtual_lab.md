@@ -338,3 +338,12 @@ The `analyze_polynomial_invariant_space` routine extends single-invariant discov
 This distinction matters: H and H² are different coefficient vectors but are functionally dependent because one is a function of the other. For a two-state system, the functional independence rank cannot exceed two. The audit uses distinct seeded discovery and audit point sets, and never refits on the audit set. The rank threshold is user-configurable within a strict bounded range because approximate learned vector fields do not generally produce exact algebraic nullspaces.
 
 The result is a numerical estimate for the frozen discovered vector field, not a proof that all invariants have been found. A finite polynomial basis can miss non-polynomial, rational, piecewise, or higher-degree invariants; numerical rank depends on the probe region and threshold. Synthetic tests validate deterministic behavior and schema constraints, not physical laws.
+
+
+### Canonical symmetry discovery and Noether-style audit
+
+The `analyze_canonical_symmetry_space` routine searches a bounded polynomial family of scalar generators G(q,p). Each generator defines a canonical infinitesimal vector field X_G = (dG/dp, -dG/dq). AURORA fits the Lie-bracket condition [f, X_G] = 0 on discovery probes, estimates the nullspace using a column-normalized SVD, and freezes each candidate before checking it on independent audit probes.
+
+The audit reports the relative commutator residual, the conservation-rate residual dG/dt = grad(G)·f, and phase-space divergence. It marks a Noether-style link only when all three diagnostics meet their separate tolerances. A harmonic oscillator is the positive synthetic benchmark; a damped oscillator is a negative control because its nonzero divergence prevents the Noether-link flag even if a candidate happens to look approximately symmetric.
+
+This is deliberately called a Noether-style numerical consistency check, not a general Noether theorem prover. The routine assumes two canonical coordinates, searches only polynomial generators of bounded degree, uses finite-difference Jacobians for the learned vector field, and tests a finite region. A passing result is not proof of a global symmetry, a unique conserved quantity, or a real-world physical law.
