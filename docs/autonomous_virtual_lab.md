@@ -80,6 +80,28 @@ arbitrary physical regimes. The report preserves each run separately so
 successful and poor recoveries remain visible rather than being hidden by
 the median.
 
+### Failure analysis and counterexample generation
+
+`analyze_model_failures` freezes a previously discovered expression-tree
+model and evaluates it on a deterministic, independently seeded pool of
+initial conditions in a target virtual environment. It compares reference and
+predicted trajectories step by step, reports aggregate and per-state RMSE,
+counts numerical/expression divergences, and classifies observed error
+patterns using explicit diagnostic heuristics.
+
+The report returns the highest-error initial conditions as reproducible
+counterexamples, including each trajectory's RMSE, worst-error time index,
+elapsed simulation time, maximum state error, and most affected state. The
+probe budget is bounded (2–128 trajectories) and the returned counterexample
+set is bounded (1–16). Repeating the call with the same source report and
+target seed reproduces the same probe set and ranking.
+
+This stage diagnoses and exposes failures; it does not yet mutate or refit the
+source model. Counterexamples are sampled from the target virtual generator's
+initial-condition distribution, not discovered from real experiments. Error
+labels are heuristics rather than causal explanations, and a clean probe does
+not prove general validity.
+
 ### Competing equation hypotheses
 
 `run_expression_hypothesis_competition` evaluates 2–8 distinct search
