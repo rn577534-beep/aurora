@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from aurora.autonomous_lab import run_autonomous_discovery, run_virtual_discovery_suite
+from aurora.constraints.dimensions import Dimension
 
 
 @pytest.mark.parametrize(
