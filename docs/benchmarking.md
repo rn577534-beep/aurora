@@ -573,3 +573,39 @@ AST evaluation uses only AURORA's allowlisted expression evaluator—never
 `eval` or generated Python. A passing software test is not evidence of
 scientific generalization. Distinct file hashes still do not establish
 independent sampling or eliminate row/group overlap.
+
+
+## Dataset independence and sample-overlap audit
+
+Before interpreting a cross-dataset score as an independent holdout, run
+`audit_dataset_independence(source_manifest, source_csv, target_manifest, target_csv)`
+from `aurora.datasets.independence`. It first verifies both CSV/manifest pairs
+and requires semantic compatibility. It then checks:
+
+- shared declared upstream source IDs, source URLs and archive/workbook hashes;
+- shared collection, study and batch identifiers;
+- shared laboratory identifiers (reported as a risk, not automatically proof
+  that the observations are duplicated);
+- intersections of columns marked `group` or `identifier`;
+- exact normalized fingerprints of shared semantic feature/target rows,
+  including conversion to canonical units before comparing values.
+
+Manifests can declare `upstream_source_ids` (a unique string list) and the
+scalar provenance fields `collection_id`, `study_id`, `laboratory_id`,
+and `batch_id`. Columns containing subject, specimen, site, batch, or record
+keys should be explicitly marked with the appropriate `group` or
+`identifier` role and a stable `column_quantities` name. Do not put private
+personal identifiers in public manifests; use stable pseudonymous IDs.
+
+The report distinguishes observed overlap/dependency from missing evidence.
+A shared study, collection, batch, upstream source, matching group/record key,
+or matching normalized row is a reason to reject an independent-holdout claim.
+A shared laboratory is a warning because it can imply common protocols or
+sampling, but is not by itself proof of duplicated observations.
+
+**Critical limitation:** even when no overlap is detected,
+`safe_for_independent_holdout` remains false. Missing or incomplete metadata,
+unrecorded sample lineage, hidden duplicated measurements, and common
+measurement pipelines cannot be ruled out by a CSV comparison. The audit is
+a conservative leakage detector, not a proof of independence. A human review
+of source documentation and experimental design is still required.
