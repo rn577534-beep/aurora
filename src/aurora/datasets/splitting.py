@@ -10,7 +10,7 @@ import json
 import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from aurora.datasets.manifest import verify_dataset_manifest
 
