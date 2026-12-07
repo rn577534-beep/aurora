@@ -2421,7 +2421,8 @@ def analyze_canonical_symmetry_space(
 
     audit_bracket, audit_fields, audit_values, audit_flow = commutator_design(audit_states)
     _, audit_field_jacobians, _ = generator_fields(audit_states)
-    flow_jacobian_trace = np.trace(flow_and_jacobian(audit_states)[1], axis1=1, axis2=2)
+    audit_flow_jacobian = flow_and_jacobian(audit_states)[1]
+    flow_jacobian_trace = np.trace(audit_flow_jacobian, axis1=1, axis2=2)
     mean_divergence = float(np.mean(np.abs(flow_jacobian_trace)))
     flow_scale = max(float(np.sqrt(np.mean(audit_flow ** 2))), 1e-12)
     commutator_residuals: list[float] = []
@@ -2444,9 +2445,12 @@ def analyze_canonical_symmetry_space(
         rates = np.sum(grad_g * audit_flow, axis=1)
         g_values = audit_values @ vector
         g_scale = max(float(np.std(g_values)), 1e-12)
+        generator_jacobian = np.einsum("nkij,k->nij", audit_field_jacobians, vector)
+        first_term = np.einsum("nij,nj->ni", generator_jacobian, audit_flow)
+        second_term = np.einsum("nij,nj->ni", audit_flow_jacobian, field)
         comm_scale = max(
-            float(np.sqrt(np.mean((np.einsum("nkd,k->nd", audit_field_jacobians, vector) * audit_flow[:, :, None]) ** 2))),
-            float(np.sqrt(np.mean((flow_and_jacobian(audit_states)[1] @ field[:, :, None]) ** 2))),
+            float(np.sqrt(np.mean(first_term ** 2))),
+            float(np.sqrt(np.mean(second_term ** 2))),
             1e-12,
         )
         comm_score = float(np.sqrt(np.mean(bracket ** 2)) / comm_scale)
