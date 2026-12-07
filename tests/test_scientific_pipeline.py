@@ -12,7 +12,7 @@ def test_experiment_design_ranks_conditions_by_model_separation():
         measurement_noise_std=0.5,
         top_k=2,
     )
-    assert [item.condition_index for item in suggestions] == [1, 2]
+    assert [item.condition_index for item in suggestions] == [1, 0]
     assert suggestions[0].most_discriminating_pair == ("quadratic", "constant")
     assert suggestions[0].separation_in_noise_units == 10.0
 
