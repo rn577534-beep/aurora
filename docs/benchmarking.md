@@ -404,3 +404,24 @@ rechecks the manifest and current CSV digest against the indexed digest.
 Repeated registration of the same dataset ID updates its catalog metadata.
 The catalog is a local index, not a remote crawler, automatic downloader,
 license validator, or scientific-quality assessor.
+
+
+## Automated real-data catalog build
+
+The multi-domain real-data workflow now fetches and benchmarks the official
+Airfoil Self-Noise and Concrete Compressive Strength datasets, then recursively
+discovers every provenance manifest under artifacts/real-data and registers
+each verified CSV in one persistent SQLite catalog:
+
+```bash
+python scripts/catalog_real_datasets.py \
+  --root artifacts/real-data \
+  --database artifacts/scientific-data/catalog.sqlite
+```
+
+The command prints a JSON summary listing registered dataset IDs and every
+failed manifest. It exits non-zero if any manifest fails or if no dataset is
+registered. The GitHub Actions workflow runs this step after both benchmark
+scripts and uploads the catalog together with the original dataset files,
+manifests, and benchmark reports. The SQLite index is a derived artifact;
+original CSVs and provenance manifests remain the auditable source records.
