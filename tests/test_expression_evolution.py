@@ -48,3 +48,15 @@ def test_evolution_rejects_invalid_budget():
     states = np.ones((5, 1))
     with np.testing.assert_raises(ValueError):
         evolve_expression_trees(states, np.ones(5), population_size=100)
+
+
+def test_evolution_fitness_penalizes_redundant_tree_complexity():
+    from aurora.discovery.expression_evolution import _training_score
+
+    states = np.linspace(-1, 1, 50).reshape(-1, 1)
+    target = np.zeros(50)
+    simple = Expression("variable", index=0)
+    complex_tree = Expression("sin", (simple,))
+    assert _training_score(simple, states, target) < _training_score(
+        complex_tree, states, target
+    )
