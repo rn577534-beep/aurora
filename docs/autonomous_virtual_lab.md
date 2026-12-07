@@ -89,8 +89,9 @@ polynomials, but are still single-variable transforms rather than arbitrary
 nested expression trees. It does not search general rational functions,
 partial differential equations, or unrestricted symbolic programs. With SI
 metadata supplied, transforms are admitted only for dimensionless state inputs.
-Threshold variants and one-term add/remove mutations provide deterministic,
-local structure refinement. The BIC-like score is a search heuristic, not a
+Threshold variants and one-term add/remove/replace mutations provide deterministic,
+local structure refinement. Replacement is a greedy proposal and may be skipped
+when no inactive feature is available or when its BIC-like score does not improve. The BIC-like score is a search heuristic, not a
 probability that a model is true; this is not an unrestricted evolutionary or
 reinforcement-learning researcher.
 
