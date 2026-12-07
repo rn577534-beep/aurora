@@ -2140,6 +2140,185 @@ def run_expression_hypothesis_competition(
 
 
 @dataclass(frozen=True)
+class HypothesisRefinementRound:
+    """One failure-guided proposal and its independent promotion decision."""
+
+    round_index: int
+    parent_seed: int
+    child_seed: int
+    targeted_state: str
+    proposed_features: tuple[str, ...]
+    parent_audit_rmse: float
+    child_audit_rmse: float
+    promoted: bool
+
+
+@dataclass(frozen=True)
+class IterativeHypothesisRefinementReport:
+    """Bounded sequential refinement with a final untouched audit."""
+
+    initial_model_seed: int
+    selected_model_seed: int
+    rounds: tuple[HypothesisRefinementRound, ...]
+    selected_model: AutonomousTreeDiscoveryReport
+    final_audit_seed: int
+    initial_final_audit_rmse: float
+    selected_final_audit_rmse: float
+    final_audit_improved: bool
+    promotion_policy: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        result = asdict(self)
+        result["selected_model"] = asdict(self.selected_model)
+        return result
+
+
+def run_iterative_hypothesis_refinement(
+    source_report: AutonomousTreeDiscoveryReport,
+    *,
+    refinement_seed: int,
+    rounds: int = 2,
+    probe_trajectories: int = 8,
+    counterexamples: int = 3,
+    max_terms_per_equation: int = 4,
+    max_candidates: int = 48,
+    training_trajectories: int = 6,
+    validation_trajectories: int = 3,
+    test_trajectories: int = 3,
+    bootstrap_repetitions: int = 50,
+) -> IterativeHypothesisRefinementReport:
+    """Iteratively propose, test, and conditionally promote failure-driven models.
+
+    Each round starts from the current incumbent, generates a targeted child,
+    and compares parent/child on a round-specific audit seed. Only an audit
+    improvement promotes the child. A final seed, not used in any round, audits
+    the initial and selected models after the refinement loop.
+    """
+    if not isinstance(refinement_seed, int) or isinstance(refinement_seed, bool):
+        raise ValueError("refinement_seed must be an integer")
+    if not isinstance(rounds, int) or isinstance(rounds, bool) or not 1 <= rounds <= 3:
+        raise ValueError("rounds must be from 1 through 3")
+    if source_report.state_names != ("x", "y"):
+        raise ValueError("iterative refinement currently requires the two-state (x, y) schema")
+    if (
+        not isinstance(max_terms_per_equation, int)
+        or isinstance(max_terms_per_equation, bool)
+        or not 1 <= max_terms_per_equation <= 8
+    ):
+        raise ValueError("max_terms_per_equation must be from 1 through 8")
+    if (
+        not isinstance(max_candidates, int)
+        or isinstance(max_candidates, bool)
+        or not 2 <= max_candidates <= 256
+    ):
+        raise ValueError("max_candidates must be from 2 through 256")
+
+    incumbent = source_report
+    history: list[HypothesisRefinementRound] = []
+    used_seeds = {source_report.seed}
+    for round_index in range(rounds):
+        child_seed = refinement_seed + round_index * 1009 + 1
+        audit_seed = refinement_seed + round_index * 1009 + 503
+        if child_seed in used_seeds or audit_seed in used_seeds:
+            raise ValueError("refinement_seed collides with an existing model or audit seed")
+        used_seeds.update((child_seed, audit_seed))
+        proposal = run_failure_driven_evolution(
+            incumbent,
+            "evolved_generated",
+            target_seed=child_seed,
+            probe_trajectories=probe_trajectories,
+            counterexamples=counterexamples,
+            max_terms_per_equation=max_terms_per_equation,
+            max_candidates=max_candidates,
+            training_trajectories=training_trajectories,
+            validation_trajectories=validation_trajectories,
+            test_trajectories=test_trajectories,
+            bootstrap_repetitions=bootstrap_repetitions,
+        )
+        # Re-evaluate both frozen models on a round-specific seed. The
+        # proposal's own audit is not reused for the promotion decision.
+        parent_audit = analyze_model_failures(
+            incumbent,
+            "evolved_generated",
+            target_seed=audit_seed,
+            probe_trajectories=probe_trajectories,
+            counterexamples=1,
+        )
+        child_audit = analyze_model_failures(
+            proposal.child_discovery,
+            "evolved_generated",
+            target_seed=audit_seed,
+            probe_trajectories=probe_trajectories,
+            counterexamples=1,
+        )
+        parent_score = parent_audit.aggregate_rollout_rmse
+        child_score = child_audit.aggregate_rollout_rmse
+        promoted = bool(
+            np.isfinite(child_score)
+            and (not np.isfinite(parent_score) or child_score < parent_score - 1e-12)
+        )
+        history.append(HypothesisRefinementRound(
+            round_index=round_index + 1,
+            parent_seed=incumbent.seed,
+            child_seed=proposal.child_discovery.seed,
+            targeted_state=proposal.targeted_state,
+            proposed_features=proposal.proposed_features,
+            parent_audit_rmse=parent_score,
+            child_audit_rmse=child_score,
+            promoted=promoted,
+        ))
+        if promoted:
+            incumbent = proposal.child_discovery
+
+    final_audit_seed = refinement_seed + rounds * 1009 + 9001
+    if final_audit_seed in used_seeds:
+        raise ValueError("refinement_seed collides with the final audit seed")
+    initial_audit = analyze_model_failures(
+        source_report,
+        "evolved_generated",
+        target_seed=final_audit_seed,
+        probe_trajectories=probe_trajectories,
+        counterexamples=1,
+    )
+    selected_audit = analyze_model_failures(
+        incumbent,
+        "evolved_generated",
+        target_seed=final_audit_seed,
+        probe_trajectories=probe_trajectories,
+        counterexamples=1,
+    )
+    initial_score = initial_audit.aggregate_rollout_rmse
+    selected_score = selected_audit.aggregate_rollout_rmse
+    final_improved = bool(
+        np.isfinite(selected_score)
+        and (not np.isfinite(initial_score) or selected_score < initial_score - 1e-12)
+    )
+    return IterativeHypothesisRefinementReport(
+        initial_model_seed=source_report.seed,
+        selected_model_seed=incumbent.seed,
+        rounds=tuple(history),
+        selected_model=incumbent,
+        final_audit_seed=final_audit_seed,
+        initial_final_audit_rmse=initial_score,
+        selected_final_audit_rmse=selected_score,
+        final_audit_improved=final_improved,
+        promotion_policy=(
+            "A child is promoted only when it lowers RMSE against its incumbent "
+            "on a round-specific virtual audit seed. A separate final seed "
+            "compares the original and selected models after all rounds; it "
+            "does not affect promotion."
+        ),
+        limitations=(
+            "Refinement remains inside the allowlisted two-state expression grammar.",
+            "Sequential promotion audits are adaptive virtual checks, not independent physical experiments.",
+            "The final audit is a fresh synthetic confirmation, not a proof of a natural law or causal mechanism.",
+            "A failed promotion preserves the incumbent; the proposed child remains visible only through the round outcome and its diagnostics.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ExpressionTreeTransferReport:
     source_environment: str
     target_environment: str
