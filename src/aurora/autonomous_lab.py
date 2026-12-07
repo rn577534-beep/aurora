@@ -2274,6 +2274,158 @@ def audit_discovered_hamiltonian_structure(
 
 
 @dataclass(frozen=True)
+class PolynomialInvariantSpaceReport:
+    """Rank and independence diagnostics for a bounded polynomial first-integral space."""
+
+    environment: str
+    discovery_seed: int
+    audit_seed: int
+    polynomial_degree: int
+    discovery_points: int
+    audit_points: int
+    feature_count: int
+    numerical_rank: int
+    coefficient_nullity: int
+    functional_independence_rank: int
+    relative_singular_values: tuple[float, ...]
+    invariant_basis_coefficients: tuple[tuple[float, ...], ...]
+    audit_relative_drift: tuple[float, ...]
+    audit_max_absolute_rate: tuple[float, ...]
+    interpretation: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def analyze_polynomial_invariant_space(
+    report: AutonomousDiscoveryReport,
+    *,
+    discovery_seed: int = 921,
+    audit_seed: int = 922,
+    discovery_points: int = 1024,
+    audit_points: int = 1024,
+    polynomial_degree: int = 4,
+    relative_rank_tolerance: float = 1e-7,
+) -> PolynomialInvariantSpaceReport:
+    """Estimate polynomial first-integral nullity and functional independence.
+
+    The nullspace is found from grad(I)·f=0 on discovery probes. Candidate
+    basis functions are then frozen and assessed on an independent audit set.
+    Coefficient-space independence is distinguished from functional
+    independence (for example, H and H² are coefficient-independent but
+    functionally dependent).
+    """
+    if not isinstance(report, AutonomousDiscoveryReport):
+        raise TypeError("report must be an AutonomousDiscoveryReport")
+    if any(not isinstance(value, int) or isinstance(value, bool)
+           for value in (discovery_seed, audit_seed)):
+        raise ValueError("discovery_seed and audit_seed must be integers")
+    if discovery_seed == audit_seed:
+        raise ValueError("discovery_seed and audit_seed must differ")
+    for name, value in (("discovery_points", discovery_points), ("audit_points", audit_points)):
+        if not isinstance(value, int) or isinstance(value, bool) or not 64 <= value <= 4096:
+            raise ValueError(f"{name} must be an integer from 64 through 4096")
+    if not isinstance(polynomial_degree, int) or isinstance(polynomial_degree, bool) or not 2 <= polynomial_degree <= 6:
+        raise ValueError("polynomial_degree must be an integer from 2 through 6")
+    if (not np.isfinite(relative_rank_tolerance)
+            or not 1e-12 <= relative_rank_tolerance <= 1e-2):
+        raise ValueError("relative_rank_tolerance must be finite and in [1e-12, 1e-2]")
+    if len(report.state_names) != 2:
+        raise ValueError("polynomial invariant-space analysis currently requires exactly two states")
+    terms = tuple(FeatureTerm(kind, tuple(indices)) for kind, indices in report.selected_term_specs)
+    coefficients = np.asarray(report.selected_coefficients, dtype=float)
+    if not terms or coefficients.shape != (len(terms), 2) or not np.isfinite(coefficients).all():
+        raise ValueError("report contains invalid selected model coefficients")
+    rhs = _make_rhs(coefficients, terms)
+    exponents = tuple(
+        (i, total - i)
+        for total in range(1, polynomial_degree + 1)
+        for i in range(total, -1, -1)
+    )
+
+    def gradient_tensor(states: NDArray[np.float64]) -> NDArray[np.float64]:
+        result = np.zeros((len(states), len(exponents), 2), dtype=float)
+        for column, (a, b) in enumerate(exponents):
+            if a:
+                result[:, column, 0] = a * states[:, 0] ** (a - 1) * states[:, 1] ** b
+            if b:
+                result[:, column, 1] = b * states[:, 0] ** a * states[:, 1] ** (b - 1)
+        return result
+
+    def monomial_matrix(states: NDArray[np.float64]) -> NDArray[np.float64]:
+        return np.column_stack([
+            states[:, 0] ** a * states[:, 1] ** b for a, b in exponents
+        ])
+
+    discovery_rng = np.random.default_rng(np.random.SeedSequence([discovery_seed, 227]))
+    audit_rng = np.random.default_rng(np.random.SeedSequence([audit_seed, 229]))
+    discovery_states = discovery_rng.uniform(-1.0, 1.0, size=(discovery_points, 2))
+    audit_states = audit_rng.uniform(-1.0, 1.0, size=(audit_points, 2))
+    discovery_flow = np.vstack([rhs(state) for state in discovery_states])
+    audit_flow = np.vstack([rhs(state) for state in audit_states])
+    design = np.einsum("nkd,nd->nk", gradient_tensor(discovery_states), discovery_flow)
+    _, singular_values, right_vectors = np.linalg.svd(design, full_matrices=True)
+    largest = float(singular_values[0]) if len(singular_values) else 0.0
+    threshold = relative_rank_tolerance * max(largest, 1e-15)
+    numerical_rank = int(np.count_nonzero(singular_values > threshold))
+    null_basis = right_vectors[numerical_rank:, :]
+    if null_basis.size:
+        pivot_indices = np.argmax(np.abs(null_basis), axis=1)
+        signs = np.sign(null_basis[np.arange(len(null_basis)), pivot_indices])
+        signs[signs == 0] = 1.0
+        null_basis = null_basis * signs[:, None]
+
+    audit_gradients = gradient_tensor(audit_states)
+    audit_rates = np.einsum("nkd,kd->nk", audit_gradients, np.repeat(audit_flow[:, None, :], len(exponents), axis=1))
+    audit_monomials = monomial_matrix(audit_states)
+    drifts: list[float] = []
+    max_rates: list[float] = []
+    for vector in null_basis:
+        rates = audit_rates @ vector
+        values = audit_monomials @ vector
+        scale = max(float(np.std(values)), 1e-12)
+        drifts.append(float(np.sqrt(np.mean(rates ** 2)) / scale))
+        max_rates.append(float(np.max(np.abs(rates))))
+
+    if len(null_basis) == 0:
+        functional_rank = 0
+    else:
+        gradient_fields = np.einsum("nkd,bk->nbd", audit_gradients, null_basis)
+        functional_rank = int(max(
+            np.linalg.matrix_rank(gradient_fields[index], tol=relative_rank_tolerance)
+            for index in range(len(audit_states))
+        ))
+    relative_singular_values = tuple(
+        float(value / max(largest, 1e-15)) for value in singular_values
+    )
+    return PolynomialInvariantSpaceReport(
+        environment=report.environment,
+        discovery_seed=discovery_seed,
+        audit_seed=audit_seed,
+        polynomial_degree=polynomial_degree,
+        discovery_points=discovery_points,
+        audit_points=audit_points,
+        feature_count=len(exponents),
+        numerical_rank=numerical_rank,
+        coefficient_nullity=int(len(null_basis)),
+        functional_independence_rank=functional_rank,
+        relative_singular_values=relative_singular_values,
+        invariant_basis_coefficients=tuple(
+            tuple(float(value) for value in vector) for vector in null_basis
+        ),
+        audit_relative_drift=tuple(drifts),
+        audit_max_absolute_rate=tuple(max_rates),
+        interpretation=(
+            "Coefficient nullity counts polynomial coefficient directions whose directional derivative is below the discovery rank threshold.",
+            "Functional independence is estimated from the rank of candidate gradients on independent audit points; it can be lower than coefficient nullity when candidates are functions of one another.",
+            "For example, H and H² can occupy two independent coefficient directions while representing only one functionally independent scalar invariant.",
+            "The finite polynomial basis, numerical rank threshold, and sampled state region can miss invariants or create approximate null directions.",
+            "This analysis is limited to the frozen two-state discovered vector field and synthetic numerical probes; it does not prove global conservation or physical validity.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class ModelFamilyTrial:
     """One distinct bounded equation-model family in a shared-data contest."""
 
