@@ -162,3 +162,96 @@ def test_frozen_artifact_preserves_sorted_feature_quantity_order(tmp_path):
     )
     assert model.feature_quantities == ("alpha", "zeta")
     assert predict_frozen_linear_model(model, np.asarray([[2.0, 4.0]]))[0] == pytest.approx(17.0)
+
+
+def _write_symbolic_grouped_dataset(root):
+    rows = ["input_x,subject_id,response"]
+    for subject in range(24):
+        for x_value in (-1.0, -0.5, 0.0, 0.5, 1.0):
+            response = 0.4 + 0.7 * np.sin(x_value)
+            rows.append(f"{x_value},{subject},{response}")
+    data = ("\n".join(rows) + "\n").encode()
+    csv_path = root / "symbolic.csv"
+    csv_path.write_bytes(data)
+    manifest = {
+        "dataset_id": "symbolic-motion",
+        "title": "symbolic-motion",
+        "source_page": "https://example.org/symbolic-motion",
+        "license": "CC BY 4.0",
+        "retrieved_at_utc": "2026-12-07T12:00:00+00:00",
+        "csv_sha256": hashlib.sha256(data).hexdigest(),
+        "row_count": 120,
+        "column_names": ["input_x", "subject_id", "response"],
+        "column_units": ["1", "1", "1"],
+        "column_roles": ["feature", "group", "target"],
+        "column_quantities": ["input", "subject", "response"],
+        "phenomenon": "synthetic_software_fixture",
+    }
+    manifest_path = root / "symbolic.provenance.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path, csv_path
+
+
+def test_provenance_symbolic_discovery_freezes_and_replays_model(tmp_path):
+    from aurora.datasets.experiment import (
+        load_frozen_symbolic_model,
+        predict_frozen_symbolic_model,
+        run_provenance_symbolic_experiment,
+        save_frozen_symbolic_model,
+    )
+
+    manifest, csv_path = _write_symbolic_grouped_dataset(tmp_path)
+    report, model = run_provenance_symbolic_experiment(
+        manifest,
+        csv_path,
+        experiment_id="symbolic-sine-v1",
+        seed=19,
+        max_terms=3,
+        max_candidates=48,
+    )
+    assert report.train_rows + report.validation_rows + report.test_rows == 120
+    assert report.train_groups + report.validation_groups + report.test_groups == 24
+    assert min(report.train_groups, report.validation_groups, report.test_groups) >= 1
+    assert report.candidate_count > 0
+    assert len(report.selected_terms) == len(report.coefficients)
+    assert report.test_evaluated_once_after_selection is True
+    assert report.refitted_on_validation is False
+    assert report.refitted_on_test is False
+    assert len(report.model_sha256) == 64
+    assert len(report.experiment_sha256) == 64
+
+    artifact = save_frozen_symbolic_model(model, tmp_path / "models" / "sine.json")
+    loaded = load_frozen_symbolic_model(artifact)
+    probe = np.asarray([[-0.75], [0.25], [0.8]])
+    predictions = predict_frozen_symbolic_model(loaded, probe)
+    assert predictions.shape == (3,)
+    assert np.isfinite(predictions).all()
+    assert loaded.model_sha256 == report.model_sha256
+    assert loaded.feature_quantities == ("input",)
+    assert loaded.target_quantity == "response"
+
+
+def test_frozen_symbolic_artifact_detects_tampering_and_invalid_ast(tmp_path):
+    from aurora.datasets.experiment import (
+        load_frozen_symbolic_model,
+        run_provenance_symbolic_experiment,
+        save_frozen_symbolic_model,
+    )
+
+    manifest, csv_path = _write_symbolic_grouped_dataset(tmp_path)
+    _, model = run_provenance_symbolic_experiment(
+        manifest, csv_path, experiment_id="symbolic-tamper-v1",
+        seed=19, max_candidates=32,
+    )
+    artifact = save_frozen_symbolic_model(model, tmp_path / "symbolic.json")
+    payload = json.loads(artifact.read_text(encoding="utf-8"))
+    payload["coefficients"][0] += 0.5
+    artifact.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="fingerprint verification failed"):
+        load_frozen_symbolic_model(artifact)
+
+    payload["coefficients"][0] -= 0.5
+    payload["features"][0]["op"] = "execute_python"
+    artifact.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError):
+        load_frozen_symbolic_model(artifact)
