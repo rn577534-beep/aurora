@@ -6,7 +6,7 @@ provided by a caller.
 
 ## What it does
 
-1. Creates one of four fixed virtual environments or a seeded generated environment:
+1. Creates one of five fixed virtual environments (including the two-state coupled nonlinear system) or a seeded generated environment:
    exponential decay, logistic growth, a damped oscillator, or nonlinear sine dynamics, or a newly generated scalar system with randomized stable coefficients.
 2. Generates separate training, validation, and final test trajectories from
    independently sampled initial conditions.
