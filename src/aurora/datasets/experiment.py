@@ -163,7 +163,11 @@ def load_frozen_linear_model(path: str | Path) -> FrozenLinearModel:
     }
     if not isinstance(payload, dict) or set(payload) != required:
         raise ValueError("frozen model artifact has an unexpected schema")
-    if isinstance(payload["schema_version"], bool) or payload["schema_version"] != 1:
+    if (
+        isinstance(payload["schema_version"], bool)
+        or not isinstance(payload["schema_version"], int)
+        or payload["schema_version"] != 1
+    ):
         raise ValueError("unsupported frozen model schema version")
     features = payload["feature_quantities"]
     coefficients = payload["coefficients"]
