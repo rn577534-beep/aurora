@@ -594,7 +594,12 @@ def _validated_symbolic_model_payload(model: FrozenSymbolicModel) -> dict[str, o
             or feature.node_count > 31
             or any(
                 node.op == "variable"
-                and (node.index is None or node.index >= len(model.feature_quantities))
+                and (
+                    node.index is None
+                    or isinstance(node.index, bool)
+                    or not isinstance(node.index, int)
+                    or node.index >= len(model.feature_quantities)
+                )
                 for node in _walk_expression(feature)
             )
             for feature in model.features
