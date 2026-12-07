@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from aurora.constraints.dimensions import Dimension
 from aurora.discovery.equation_grammar import (
     build_feature_library,
     evaluate_features,
@@ -38,6 +39,39 @@ def test_sparse_search_records_parent_child_mutation_lineage():
     assert first_degree[1].parent_search_id == first_degree[0].search_id
     assert first_degree[2].parent_search_id == first_degree[1].search_id
     assert all(np.isfinite(item.training_rmse) for item in candidates)
+
+
+def test_si_constraints_reject_dimensioned_trigonometric_arguments():
+    states = np.linspace(0.1, 1.0, 30).reshape(-1, 1)
+    derivatives = -states
+    with pytest.raises(ValueError, match="must be dimensionless"):
+        search_equation_candidates(
+            states,
+            derivatives,
+            ("position",),
+            max_degree=1,
+            state_dimensions={"position": Dimension.base("length")},
+        )
+
+
+def test_si_constraints_record_coefficient_dimensions():
+    states = np.linspace(0.1, 1.0, 30).reshape(-1, 1)
+    derivatives = -2.0 * states
+    candidates = search_equation_candidates(
+        states,
+        derivatives,
+        ("position",),
+        max_degree=1,
+        thresholds=(1e-8,),
+        state_dimensions={"position": Dimension.base("length")},
+    )
+    assert candidates
+    assert candidates[0].coefficient_dimensions
+    # For d(position)/dt = c * position, c has dimension 1/time.
+    expected = tuple(str(value) for value in (
+        Dimension.base("time") ** -1
+    ).exponents)
+    assert expected in candidates[0].coefficient_dimensions
 
 
 @pytest.mark.parametrize(
