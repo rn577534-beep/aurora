@@ -59,6 +59,8 @@ class AutonomousDiscoveryReport:
     generated_trajectories: dict[str, int]
     candidate_trials: tuple[ModelTrial, ...]
     finalist_search_ids: tuple[str, ...]
+    generations_completed: int
+    generation_candidate_counts: tuple[int, ...]
     selected_degree: int
     selected_equations: tuple[str, ...]
     selected_active_terms: tuple[str, ...]
@@ -429,8 +431,6 @@ def run_autonomous_discovery(
         len(system.state_names), max_degree, include_nonlinear_transforms=True
     )
     if state_dimensions is not None:
-        from aurora.discovery.equation_grammar import FeatureTerm
-
         def dimensionless_argument(term: FeatureTerm) -> bool:
             argument = Dimension.dimensionless()
             for index in term.indices:
