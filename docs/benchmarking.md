@@ -750,3 +750,55 @@ lineage component even when their study IDs differ. Within a single CSV,
 sharing any declared group/identifier value joins the corresponding rows
 transitively; a unique record ID therefore does not break apart rows belonging
 to the same subject group.
+
+
+
+## End-to-end provenance-aware baseline experiment
+
+aurora.datasets.experiment.run_provenance_linear_experiment connects the
+verified manifest, group-disjoint row splitter, train-only fitting,
+validation-only regularization selection, and one final frozen test evaluation.
+
+The current experiment is deliberately a transparent linear/ridge baseline,
+not a replacement for AURORA's autonomous symbolic equation discovery. It
+requires one declared numeric target, one or more numeric feature columns,
+and group/identifier columns. The row splitter refuses to proceed when
+experimental-unit metadata is absent or incomplete.
+
+Run the complete pipeline:
+
+~~~bash
+python scripts/run_provenance_experiment.py \
+  --manifest artifacts/cohort.provenance.json \
+  --csv artifacts/cohort.csv \
+  --experiment-id cohort-linear-baseline-v1 \
+  --output artifacts/cohort-experiment-report.json \
+  --seed 42 \
+  --alpha-grid 0 0.001 0.01 0.1 1 10
+~~~
+
+The pipeline performs these stages in order:
+
+1. Verify the exact CSV bytes, manifest schema, header and row count.
+2. Build a deterministic group-disjoint train/validation/test split.
+3. Fit each candidate ridge model using training rows only; feature scaling is
+   also learned from training rows only.
+4. Select the regularization strength using validation RMSE only.
+5. Freeze the selected coefficients and intercept.
+6. Evaluate the frozen model on test rows once, after selection.
+7. Emit source CSV/manifest hashes, a SHA-256 fingerprint of the exact split,
+   selected model parameters, every validation candidate score, final test
+   metrics, group counts, and explicit no-refit flags.
+
+The test partition is not used for model selection or tuning. Do not rerun
+selection after inspecting the test score; a changed model requires a new
+experiment with a newly defined and documented evaluation protocol. The
+reported test score is a held-out result within the supplied dataset, not
+proof of independent collection or external validity. Hidden group overlap
+and undocumented sample lineage remain possible.
+
+The first implementation uses a fixed, interpretable linear/ridge model family
+and a caller-specified alpha grid. It does not yet search AURORA's symbolic
+expression trees, infer physical laws, or compare arbitrary model families.
+The resulting report is a reproducible baseline and an integration boundary
+for later frozen symbolic-model adapters.
