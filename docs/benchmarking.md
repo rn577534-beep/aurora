@@ -52,6 +52,31 @@ as the result of the new comparison.
 The updated workflow will publish a new artifact containing the raw normalized
 CSV, provenance manifest, per-repeat metrics, and three-model summary.
 
+
+### Three-model comparison executed (2026-12-07)
+
+GitHub Actions [run 47743768017](https://github.com/rn577534-beep/aurora/actions/runs/47743768017)
+completed successfully. On the same ten repeated grouped splits, observed median
+scores were:
+
+| Model | Median held-out RMSE | Median held-out R² |
+|---|---:|---:|
+| Training-mean baseline | 6.9215 dB | -0.0049 |
+| Standardized linear least squares | 4.8984 dB | 0.4977 |
+| AURORA sparse polynomial | 4.3100 dB | 0.6184 |
+
+In this run, the sparse polynomial had about 12.0% lower median RMSE than the
+generic linear baseline. This is evidence of better prediction under this
+particular dataset and split protocol only. It does not establish that the
+selected polynomial terms are physical mechanisms, nor that the model will
+generalize to another facility or measurement campaign. The linear baseline is
+not a domain-expert physical model.
+
+The workflow ran 124 automated tests and Ruff successfully, fetched and
+validated the official UCI data, executed all 10 comparisons, and uploaded the
+[three-model benchmark artifact](https://github.com/rn577534-beep/aurora/actions/runs/47743768017/artifacts/16026519913)
+(CSV, provenance manifest, and JSON report; 30-day retention).
+
 **Scientific limits:** prediction accuracy on one dataset is not a validated
 aeroacoustic law, causal explanation, proof of group independence, or evidence
 of cross-facility generalization. The dB target remains logarithmic and is not
