@@ -385,6 +385,24 @@ def discover_expression_basis(
     trees = list(generate_expression_trees(
         train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
     ))
+    # Bounded structural evolution expands the initial grammar without running
+    # generated code. Fitness uses training data only; validation remains for
+    # final basis-size selection.
+    from aurora.discovery.expression_evolution import evolve_expression_trees
+
+    evolved = evolve_expression_trees(
+        train_states,
+        train_target,
+        initial_trees=trees,
+        max_depth=max_depth,
+        max_nodes=max_nodes,
+        population_size=min(32, max_candidates),
+        generations=2,
+        max_candidates=max_candidates,
+        random_state=42,
+    )
+    trees.extend(evolved)
+    trees = list({tree.canonical(): tree for tree in trees}.values())
     trees.insert(0, Expression("constant", value=1.0))
     unique: dict[str, Expression] = {}
     for tree in trees:
