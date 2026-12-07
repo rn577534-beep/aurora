@@ -8,8 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
-from aurora.datasets.concrete import COLUMN_NAMES
 from aurora.datasets.airfoil import make_group_holdout_indices
+from aurora.datasets.concrete import COLUMN_NAMES
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 
 
