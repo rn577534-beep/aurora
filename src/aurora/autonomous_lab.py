@@ -15,6 +15,8 @@ import numpy as np
 import sympy as sp
 from numpy.typing import NDArray
 
+from aurora.constraints.dimensions import Dimension
+from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
 from aurora.discovery.equation_grammar import (
     EquationCandidate,
     FeatureTerm,
@@ -44,6 +46,7 @@ class ModelTrial:
     active_term_count: int
     training_derivative_rmse: float
     validation_rollout_rmse: float
+    coefficient_dimensions: tuple[tuple[str, ...], ...]
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,9 @@ class AutonomousDiscoveryReport:
     integration_step: float
     integration_steps: int
     selection_rule: str
+    measurement_noise_std: float
+    derivative_estimation: str
+    si_dimension_check: str
     limitations: tuple[str, ...]
 
     def to_dict(self) -> dict[str, Any]:
@@ -193,13 +199,33 @@ def _generate_split(
     trajectory_count: int,
     dt: float,
     steps: int,
+    measurement_noise_std: float = 0.0,
+    derivative_window: int = 7,
+    derivative_polynomial_degree: int = 3,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], tuple[NDArray[np.float64], ...]]:
     trajectories = []
     for _ in range(trajectory_count):
         initial = system.initial_condition(rng)
         trajectories.append(_rk4(system.rhs, initial, dt, steps))
-    states = np.vstack(trajectories)
-    derivatives = np.vstack([system.rhs(state) for state in states])
+    if measurement_noise_std > 0:
+        observed = tuple(
+            add_measurement_noise(
+                trajectory,
+                standard_deviation=measurement_noise_std,
+                rng=rng,
+            )
+            for trajectory in trajectories
+        )
+        states = np.vstack(observed)
+        derivatives = differentiate_trajectories(
+            observed,
+            dt=dt,
+            window=derivative_window,
+            polynomial_degree=derivative_polynomial_degree,
+        )
+    else:
+        states = np.vstack(trajectories)
+        derivatives = np.vstack([system.rhs(state) for state in states])
     return states, derivatives, tuple(trajectories)
 
 
@@ -230,6 +256,11 @@ def run_autonomous_discovery(
     training_trajectories: int = 12,
     validation_trajectories: int = 4,
     test_trajectories: int = 4,
+    measurement_noise_std: float = 0.0,
+    derivative_window: int = 7,
+    derivative_polynomial_degree: int = 3,
+    state_dimensions: dict[str, Dimension] | None = None,
+    time_dimension: Dimension | None = None,
 ) -> AutonomousDiscoveryReport:
     """Create a virtual lab, search/mutate equations, and test model rollouts.
 
@@ -248,6 +279,8 @@ def run_autonomous_discovery(
         raise ValueError("max_degree must be an integer from 1 through 3")
     if not np.isfinite(dt) or dt <= 0 or not np.isfinite(duration) or duration <= 0:
         raise ValueError("dt and duration must be finite and positive")
+    if not np.isfinite(measurement_noise_std) or measurement_noise_std < 0:
+        raise ValueError("measurement_noise_std must be finite and non-negative")
     if any(
         not isinstance(count, int) or count < 2
         for count in (training_trajectories, validation_trajectories, test_trajectories)
@@ -268,8 +301,17 @@ def run_autonomous_discovery(
     test_rng = np.random.default_rng(test_seed)
 
     train_states, train_derivatives, _ = _generate_split(
-        system, rng=train_rng, trajectory_count=training_trajectories, dt=dt, steps=steps
+        system,
+        rng=train_rng,
+        trajectory_count=training_trajectories,
+        dt=dt,
+        steps=steps,
+        measurement_noise_std=measurement_noise_std,
+        derivative_window=derivative_window,
+        derivative_polynomial_degree=derivative_polynomial_degree,
     )
+    if state_dimensions is not None and set(state_dimensions) != set(system.state_names):
+        raise ValueError("state_dimensions must define every environment state exactly")
     validation_initial = tuple(
         system.initial_condition(validation_rng) for _ in range(validation_trajectories)
     )
@@ -282,6 +324,8 @@ def run_autonomous_discovery(
         train_derivatives,
         system.state_names,
         max_degree=max_degree,
+        state_dimensions=state_dimensions,
+        time_dimension=time_dimension,
     )
     trials = []
     fitted = []
@@ -307,6 +351,7 @@ def run_autonomous_discovery(
                 active_term_count=len(candidate.terms),
                 training_derivative_rmse=candidate.training_rmse,
                 validation_rollout_rmse=validation_rmse,
+                coefficient_dimensions=candidate.coefficient_dimensions,
             )
         )
         fitted.append((candidate.coefficients, candidate.terms, candidate_rhs))
@@ -348,11 +393,21 @@ def run_autonomous_discovery(
             "lowest validation rollout RMSE; ties prefer fewer active terms, "
             "lower degree, then lower sparsity threshold"
         ),
+        measurement_noise_std=measurement_noise_std,
+        derivative_estimation=(
+            "local polynomial least squares" if measurement_noise_std > 0
+            else "exact simulator derivatives (noise-free reference mode)"
+        ),
+        si_dimension_check=(
+            "enabled; trigonometric arguments dimension-checked and coefficient dimensions inferred"
+            if state_dimensions is not None else "not supplied; SI checks not performed"
+        ),
         limitations=(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
             "The allowlisted grammar includes polynomial interactions, sine, and cosine terms only; it does not search arbitrary mathematical expressions.",
             "Sparsity mutations are deterministic threshold variants, not an unconstrained evolutionary algorithm.",
-            "Exact simulator derivatives are supplied during training; real measurements need noise-aware derivative or latent-state methods.",
+            "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
+            "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
             "A low held-out simulation error does not establish causal validity, physical truth, or scientific novelty.",
             "Final test trajectories are synthetic and independent by initial-condition split, not independent laboratory measurements.",
         ),
