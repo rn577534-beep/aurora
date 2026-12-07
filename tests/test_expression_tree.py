@@ -1,0 +1,89 @@
+import numpy as np
+import pytest
+
+from aurora.constraints.dimensions import Dimension
+from aurora.discovery.expression_tree import (
+    Expression,
+    evaluate_expression,
+    fit_expression_constants,
+    generate_expression_trees,
+    infer_expression_dimension,
+    search_expression_trees,
+)
+
+
+def test_expression_tree_evaluation_and_canonicalization():
+    states = np.array([[1.0, 2.0], [2.0, 3.0]])
+    tree = Expression(
+        "sin",
+        (Expression("multiply", (
+            Expression("variable", index=0),
+            Expression("variable", index=1),
+        )),),
+    )
+    np.testing.assert_allclose(
+        evaluate_expression(tree, states),
+        np.sin(states[:, 0] * states[:, 1]),
+    )
+    assert tree.node_count == 4
+    assert tree.depth == 3
+    assert tree.canonical() == "sin((x0*x1))"
+
+
+def test_tree_generation_is_bounded_and_deterministic():
+    first = generate_expression_trees(2, max_depth=2, max_nodes=4)
+    second = generate_expression_trees(2, max_depth=2, max_nodes=4)
+    assert [item.canonical() for item in first] == [item.canonical() for item in second]
+    assert all(item.depth <= 2 and item.node_count <= 4 for item in first)
+    assert any(item.op == "sin" for item in first)
+
+
+def test_dimension_inference_rejects_dimensioned_sine_argument():
+    length = Dimension.base("length")
+    x = Expression("variable", index=0)
+    with pytest.raises(ValueError, match="dimensionless"):
+        infer_expression_dimension(Expression("sin", (x,)), (length,))
+    product = Expression("multiply", (x, x))
+    assert infer_expression_dimension(product, (length,)) == length**2
+
+
+def test_dimension_inference_checks_addition():
+    length = Dimension.base("length")
+    time = Dimension.base("time")
+    tree = Expression("add", (
+        Expression("variable", index=0),
+        Expression("variable", index=1),
+    ))
+    with pytest.raises(ValueError, match="identical dimensions"):
+        infer_expression_dimension(tree, (length, time))
+
+
+def test_constant_optimizer_recovers_affine_parameters():
+    states = np.linspace(-2.0, 2.0, 100).reshape(-1, 1)
+    feature = Expression("sin", (Expression("variable", index=0),))
+    target = 0.35 + 2.4 * np.sin(states[:, 0])
+    fit = fit_expression_constants(feature, states, target)
+    assert fit.training_rmse < 1e-7
+    assert fit.intercept == pytest.approx(0.35, abs=1e-6)
+    assert fit.scale == pytest.approx(2.4, abs=1e-6)
+    assert fit.evaluations <= 256
+
+
+def test_expression_search_ranks_candidate_trees():
+    states = np.linspace(-2.0, 2.0, 80).reshape(-1, 1)
+    target = -0.2 + 1.7 * np.tanh(states[:, 0])
+    fits = search_expression_trees(states, target, max_candidates=32)
+    assert fits
+    assert fits[0].training_rmse < 0.1
+    assert len(fits) <= 32
+
+
+def test_expression_limits_and_invalid_variables_are_rejected():
+    with pytest.raises(ValueError):
+        generate_expression_trees(9)
+    with pytest.raises(ValueError):
+        generate_expression_trees(1, max_depth=5)
+    with pytest.raises(ValueError):
+        evaluate_expression(
+            Expression("variable", index=2), np.ones((3, 1))
+        )
