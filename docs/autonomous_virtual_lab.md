@@ -10,16 +10,20 @@ provided by a caller.
    exponential decay, logistic growth, or a damped oscillator.
 2. Generates separate training, validation, and final test trajectories from
    independently sampled initial conditions.
-3. Builds polynomial vector-field candidates (total degree 1 through 3) from
-   the generated training states and exact simulator derivatives.
-4. Fits each candidate equation using least squares and removes numerically
-   negligible terms.
-5. Applies every candidate equation as an ODE right-hand side and numerically
+3. Builds an allowlisted equation grammar containing constants, polynomial
+   interactions through degree three, and sine/cosine transforms of state
+   variables.
+4. Fits candidate vector fields with sequential thresholded least squares.
+5. Mutates candidate sparsity by trying a bounded sequence of thresholds.
+   Each candidate records a search ID, its parent candidate, and the mutation.
+6. Applies every candidate equation as an ODE right-hand side and numerically
    integrates it with RK4 in the virtual environment.
-6. Selects a model using validation rollout error, with simpler candidates
-   preferred on exact ties.
-7. Runs the selected model once on untouched test initial conditions and
-   reports the final trajectory RMSE.
+7. Selects using validation rollout error, preferring simpler candidates on
+   ties, then evaluates the selected candidate on untouched test trajectories.
+
+The default search evaluates up to 12 candidates (three polynomial degree
+settings multiplied by four sparsity thresholds). The grammar and mutation
+budget are bounded; generated source code is never executed.
 
 Example:
 
@@ -29,6 +33,8 @@ Example:
         print(report.environment)
         print(report.selected_equations)
         print(report.final_test_rollout_rmse)
+        for trial in report.candidate_trials:
+            print(trial.search_id, trial.parent_search_id, trial.mutation)
 
 ## Important scientific boundaries
 
@@ -37,14 +43,19 @@ have predefined reference dynamics so that software can measure whether the
 discovery loop recovers them. It does not establish discovery of a previously
 unknown law of nature. Training uses exact derivatives from the simulator;
 real experimental data generally has measurement noise and may not expose
-derivatives or all state variables. The candidate grammar is limited to
-polynomials of degree at most three. Independent laboratory validation,
-physical-unit checks, uncertainty analysis, and provenance review remain
-separate requirements.
+derivatives or all state variables.
+
+The candidate grammar currently includes polynomial interactions, sine, and
+cosine terms only. It does not search arbitrary expressions, rational
+functions, partial differential equations, or unrestricted symbolic programs.
+Threshold variants provide deterministic sparsity refinement, not a general
+evolutionary or reinforcement-learning researcher.
 
 The test trajectories are generated separately from training and validation,
 but they are still synthetic. Passing these tests verifies the implementation
 on these controlled cases, not scientific validity in the real world.
+Independent laboratory validation, SI-unit constraints, uncertainty analysis,
+and provenance review remain separate requirements.
 
 The virtual environment is an allowlist, not an arbitrary Python execution
 sandbox. A per-run integration-step budget limits computational work.
