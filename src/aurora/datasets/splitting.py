@@ -252,8 +252,12 @@ def split_datasets_by_lineage(
                 for row in csv.DictReader(stream):
                     for column_name, quantity in selected:
                         value = row.get(column_name, "").strip()
-                        if value:
-                            keys.add((quantity, value))
+                        if not value:
+                            raise ValueError(
+                                f"missing group/identifier value in {data_path} "
+                                f"for column {column_name!r}"
+                            )
+                        keys.add((quantity, value))
             dataset_group_keys[dataset_id] = keys
         else:
             dataset_group_keys[dataset_id] = set()
@@ -321,7 +325,8 @@ def split_datasets_by_lineage(
             assignments.append((root, split_name))
 
     warnings = (
-        "Dataset-level grouping uses only declared manifest lineage fields.",
+        "Dataset-level grouping uses only declared manifest lineage fields and row-level identifiers.",
+        "Datasets without declared group/identifier columns cannot be linked by row-level sample IDs.",
         "Shared laboratories are conservatively kept together; this may reduce "
         "the number of usable independent components.",
         "Unrecorded lineage and false or incomplete metadata cannot be detected.",
