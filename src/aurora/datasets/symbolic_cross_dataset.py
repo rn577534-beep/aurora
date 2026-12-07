@@ -69,6 +69,39 @@ class FrozenSymbolicEquation:
         }
 
 
+def freeze_discovered_equation(
+    discovery_report: object,
+    *,
+    output_index: int,
+    state_quantities: tuple[str, ...],
+    target_quantity: str,
+    model_id: str,
+) -> FrozenSymbolicEquation:
+    """Freeze one output equation from an AURORA tree-discovery report.
+
+    The caller explicitly maps report state names to manifest quantity names;
+    no implicit name/unit assumptions are made.
+    """
+    if not isinstance(output_index, int) or isinstance(output_index, bool) or output_index < 0:
+        raise ValueError("output_index must be a non-negative integer")
+    selected_features = getattr(discovery_report, "selected_features", None)
+    selected_coefficients = getattr(discovery_report, "selected_coefficients", None)
+    state_names = getattr(discovery_report, "state_names", None)
+    if not isinstance(selected_features, tuple) or not isinstance(selected_coefficients, tuple):
+        raise TypeError("discovery_report must expose selected_features and selected_coefficients tuples")
+    if not isinstance(state_names, tuple) or len(state_names) != len(state_quantities):
+        raise ValueError("state_quantities must explicitly map every discovery state")
+    if output_index >= len(selected_features) or output_index >= len(selected_coefficients):
+        raise IndexError("output_index is outside the discovery report equations")
+    return FrozenSymbolicEquation(
+        model_id=model_id,
+        state_quantities=state_quantities,
+        target_quantity=target_quantity,
+        features=selected_features[output_index],
+        coefficients=selected_coefficients[output_index],
+    )
+
+
 @dataclass(frozen=True)
 class FrozenSymbolicCrossDatasetReport:
     model_id: str
