@@ -41,7 +41,8 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] JSON-only allowlisted subprocess worker with timeout and optional POSIX address-space limit (not a hardened sandbox)
 - [x] 2D TMz Yee-grid FDTD solver foundation with 2D CFL condition and PEC boundaries
 - [x] Reproducible UCI Airfoil Self-Noise data acquisition and grouped-holdout benchmark scripts
-- [ ] Independent real-data benchmarks with verified provenance
+- [x] First independently sourced real-data benchmark executed: UCI Airfoil Self-Noise (10 grouped holdouts; predictive baseline only)
+- [ ] Multi-dataset calibration and comparison with domain-specific baselines
 
 The latest CI result must be checked on the GitHub Actions page before being reported. Software tests do not mean the methods have been calibrated against real experimental datasets. The PySR/PySINDy adapter tests use mocks unless an optional runtime integration test is explicitly run.
 
@@ -109,7 +110,7 @@ python scripts/fetch_airfoil_dataset.py
 python scripts/benchmark_airfoil_real_data.py --repeats 5
 ```
 
-The acquisition and benchmark pipeline are implemented, but the upstream archive has not yet been downloaded and benchmarked in the current CI run. Until that run is performed, no real-data metric is claimed. Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
+The acquisition pipeline has now run successfully in GitHub Actions on the official UCI archive (1,503 rows). The first 10-repeat grouped-holdout baseline achieved median RMSE 4.3100 dB and median R² 0.6184. These are predictive metrics on one dataset, not proof of a physical law or cross-facility generalization. The report, data CSV, and provenance manifest are archived in the [real-data workflow artifact](https://github.com/rn577534-beep/aurora/actions/runs/47743214400). Grouping by recorded conditions reduces one obvious leakage path; it does not prove the groups are statistically independent.
 
 ## Design principles
 
