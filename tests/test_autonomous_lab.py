@@ -459,3 +459,75 @@ def test_expression_hypothesis_competition_rejects_duplicate_or_invalid_configs(
         run_expression_hypothesis_competition(configurations=((1, 16), (1, 16)))
     with pytest.raises(ValueError, match="2 through 8"):
         run_expression_hypothesis_competition(configurations=((1, 16),))
+
+
+def test_failure_analysis_generates_reproducible_counterexamples():
+    from aurora.autonomous_lab import (
+        analyze_model_failures,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1700,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    first = analyze_model_failures(
+        source,
+        "evolved_generated",
+        target_seed=1701,
+        probe_trajectories=6,
+        counterexamples=3,
+    )
+    repeated = analyze_model_failures(
+        source,
+        "evolved_generated",
+        target_seed=1701,
+        probe_trajectories=6,
+        counterexamples=3,
+    )
+    assert first.target_seed == 1701
+    assert first.probe_trajectories == 6
+    assert first.successful_rollouts + first.failed_rollouts == 6
+    assert len(first.counterexamples) == 3
+    assert first.counterexamples == repeated.counterexamples
+    assert first.failure_classification in {
+        "numerical_or_expression_divergence",
+        "localized_high_error_region",
+        "distributed_prediction_drift",
+        "no_material_failure_detected_in_probe",
+    }
+    assert all(item.worst_time_index >= 0 for item in first.counterexamples)
+    assert all(item.worst_time >= 0 for item in first.counterexamples)
+    assert any("synthetic" in item for item in first.limitations)
+
+
+def test_failure_analysis_rejects_incompatible_state_schema_and_bad_budgets():
+    from aurora.autonomous_lab import (
+        analyze_model_failures,
+        run_expression_tree_virtual_discovery,
+    )
+
+    source = run_expression_tree_virtual_discovery(
+        "evolved_generated",
+        seed=1710,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    with pytest.raises(ValueError, match="probe_trajectories"):
+        analyze_model_failures(source, target_seed=1711, probe_trajectories=1)
+    with pytest.raises(ValueError, match="counterexamples"):
+        analyze_model_failures(source, target_seed=1711, counterexamples=17)
+    with pytest.raises(ValueError, match="state schemas"):
+        analyze_model_failures(source, "exponential_decay", target_seed=1711)
