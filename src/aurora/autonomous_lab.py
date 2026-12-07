@@ -992,7 +992,6 @@ def run_expression_tree_virtual_discovery(
                 if name in bootstrap_coefficients:
                     bootstrap_coefficients[name].append(float(coefficient))
         intervals = []
-        frequencies = []
         for name, base_coefficient in zip(
             selected_names, fit.coefficients, strict=True
         ):
