@@ -381,3 +381,39 @@ def test_autonomous_discovery_runs_on_generated_ast_environment():
     assert report.selected_equations
     assert np.isfinite(report.final_test_rollout_rmse)
     assert report.final_test_rollout_rmse >= 0
+
+
+def test_generated_expression_ensemble_compares_independent_system_structures():
+    from aurora.autonomous_lab import run_generated_expression_ensemble
+
+    report = run_generated_expression_ensemble(
+        seed=1200,
+        environments=2,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        max_terms_per_equation=2,
+        max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    assert len(report.reports) == 2
+    assert [item.seed for item in report.reports] == [1200, 1201]
+    assert report.reports[0].environment != report.reports[1].environment
+    assert len(report.equation_structure_frequencies) == 2
+    assert all(
+        count in {1, 2}
+        for equation in report.equation_structure_frequencies
+        for _, count in equation
+    )
+    assert np.isfinite(report.median_test_rollout_rmse)
+    assert np.isfinite(report.worst_test_rollout_rmse)
+    assert report.worst_test_rollout_rmse >= report.median_test_rollout_rmse
+    assert any("synthetic" in item for item in report.limitations)
+
+
+def test_generated_expression_ensemble_rejects_unbounded_requests():
+    from aurora.autonomous_lab import run_generated_expression_ensemble
+
+    with pytest.raises(ValueError, match="environments"):
+        run_generated_expression_ensemble(environments=13)
