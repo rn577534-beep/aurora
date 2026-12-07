@@ -129,3 +129,30 @@ def test_search_can_recover_a_non_polynomial_tanh_structure():
     ]
     assert tanh_candidates
     assert min(item.training_rmse for item in tanh_candidates) < 1e-10
+
+
+def test_structural_mutations_add_or_remove_terms_with_parent_lineage():
+    states = np.linspace(-1.5, 1.5, 101).reshape(-1, 1)
+    derivatives = -0.8 * states + 0.03 * states**3
+    candidates = search_equation_candidates(
+        states,
+        derivatives,
+        ("x",),
+        max_degree=3,
+        thresholds=(0.2,),
+        structural_mutation_rounds=3,
+    )
+    structural = [item for item in candidates if item.mutation.startswith(("add:", "remove:"))]
+    assert structural
+    by_id = {item.search_id: item for item in candidates}
+    assert all(item.parent_search_id in by_id for item in structural)
+    assert all(np.isfinite(item.training_rmse) for item in structural)
+    assert all(item.terms and item.coefficients.shape[0] == len(item.terms) for item in structural)
+
+
+def test_structural_mutation_budget_is_bounded():
+    states = np.linspace(-1.0, 1.0, 40).reshape(-1, 1)
+    with pytest.raises(ValueError, match="mutation budget"):
+        search_equation_candidates(
+            states, -states, ("x",), structural_mutation_rounds=9
+        )
