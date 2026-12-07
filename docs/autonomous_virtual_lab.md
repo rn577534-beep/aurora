@@ -329,3 +329,12 @@ This is a numerical structural audit, not a proof of a global Hamiltonian, not u
 The `nonlinear_hamiltonian` environment extends the harmonic oscillator with a quartic potential. Its hidden dynamics are dq/dt = p and dp/dt = -q - 0.2q^3, corresponding to H(q,p) = p²/2 + q²/2 + 0.05q⁴. AURORA receives only generated trajectories during discovery; the known potential is retained as benchmark ground truth for the test, not supplied to the fitting routine.
 
 The regression test runs sparse autonomous discovery with polynomial vector-field terms through degree three, then fits a polynomial first integral through degree four on discovery probes and evaluates it on independently seeded audit probes. This checks whether the system can recover a nonlinear energy invariant rather than only the quadratic harmonic-oscillator case. The tolerance is intentionally numerical and finite-sample; passing is evidence of recovery on this synthetic benchmark, not proof of a general nonlinear discovery capability.
+
+
+### Polynomial invariant-space independence analysis
+
+The `analyze_polynomial_invariant_space` routine extends single-invariant discovery by building a bounded polynomial basis (degree 2–6) and estimating the nullspace of the directional-derivative design matrix grad(I)·f. It reports numerical rank, coefficient-space nullity, singular-value ratios, a deterministic coefficient basis, and independent audit residuals. It separately estimates functional independence from the rank of candidate gradients across held-out probe points.
+
+This distinction matters: H and H² are different coefficient vectors but are functionally dependent because one is a function of the other. For a two-state system, the functional independence rank cannot exceed two. The audit uses distinct seeded discovery and audit point sets, and never refits on the audit set. The rank threshold is user-configurable within a strict bounded range because approximate learned vector fields do not generally produce exact algebraic nullspaces.
+
+The result is a numerical estimate for the frozen discovered vector field, not a proof that all invariants have been found. A finite polynomial basis can miss non-polynomial, rational, piecewise, or higher-degree invariants; numerical rank depends on the probe region and threshold. Synthetic tests validate deterministic behavior and schema constraints, not physical laws.
