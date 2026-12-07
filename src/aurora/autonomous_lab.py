@@ -208,6 +208,16 @@ def _system(name: str, *, seed: int = 42) -> VirtualSystem:
                 [rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0)]
             ),
         )
+    if name == "nonlinear_hamiltonian":
+        return VirtualSystem(
+            name=name,
+            state_names=("position", "momentum"),
+            parameters={"mass": 1.0, "quadratic_potential": 1.0, "quartic_potential": 0.2},
+            rhs=lambda y: np.array([y[1], -y[0] - 0.2 * y[0] ** 3], dtype=float),
+            initial_condition=lambda rng: np.array(
+                [rng.uniform(-1.0, 1.0), rng.uniform(-0.9, 0.9)]
+            ),
+        )
     if name == "sinusoidal_dynamics":
         return VirtualSystem(
             name=name,
