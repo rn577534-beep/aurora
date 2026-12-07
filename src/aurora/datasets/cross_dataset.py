@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 
 from aurora.datasets.compatibility import compare_dataset_compatibility
-from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.independence import audit_dataset_independence
+from aurora.datasets.manifest import verify_dataset_manifest
 
 
 @dataclass(frozen=True)
