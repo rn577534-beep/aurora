@@ -65,6 +65,8 @@ class AutonomousDiscoveryReport:
     selected_equations: tuple[str, ...]
     selected_active_terms: tuple[str, ...]
     final_test_rollout_rmse: float
+    selected_coefficients: tuple[tuple[float, ...], ...]
+    selected_term_specs: tuple[tuple[str, tuple[int, ...]], ...]
     integration_step: float
     integration_steps: int
     selection_rule: str
@@ -652,6 +654,13 @@ def run_autonomous_discovery(
         selected_equations=trials[selected_index].equations,
         selected_active_terms=_feature_names(selected_terms, system.state_names),
         final_test_rollout_rmse=final_test_rmse,
+        selected_coefficients=tuple(
+            tuple(float(value) for value in row)
+            for row in selected_coefficients.tolist()
+        ),
+        selected_term_specs=tuple(
+            (term.kind, term.indices) for term in selected_terms
+        ),
         integration_step=dt,
         integration_steps=steps,
         selection_rule=(
@@ -695,4 +704,67 @@ def run_virtual_discovery_suite(*, seed: int = 42) -> tuple[AutonomousDiscoveryR
     return tuple(
         run_autonomous_discovery(name, seed=seed + index)
         for index, name in enumerate(names)
+    )
+
+
+@dataclass(frozen=True)
+class TransferEvaluation:
+    source_environment: str
+    target_environment: str
+    source_seed: int
+    target_seed: int
+    trajectories_evaluated: int
+    rollout_rmse: float
+    transferred_without_refitting: bool
+    failure_reason: str | None
+
+
+def evaluate_model_transfer(
+    source_report: AutonomousDiscoveryReport,
+    target_environment: str,
+    *,
+    target_seed: int,
+    trajectories: int = 6,
+) -> TransferEvaluation:
+    """Evaluate a discovered equation in a separately generated environment.
+
+    Coefficients and structures are copied unchanged: no fitting or tuning is
+    performed on target trajectories. This is virtual parameter/environment
+    transfer, not independent physical-world validation.
+    """
+    if not isinstance(target_seed, int) or isinstance(target_seed, bool):
+        raise ValueError("target_seed must be an integer")
+    if not isinstance(trajectories, int) or isinstance(trajectories, bool) or not 2 <= trajectories <= 64:
+        raise ValueError("trajectories must be an integer from 2 through 64")
+    target = _system(target_environment, seed=target_seed)
+    if target.state_names != source_report.state_names:
+        raise ValueError("source and target environments must have identical state schemas")
+    terms = tuple(FeatureTerm(kind, indices) for kind, indices in source_report.selected_term_specs)
+    coefficients = np.asarray(source_report.selected_coefficients, dtype=float)
+    if coefficients.ndim != 2 or coefficients.shape != (len(terms), len(target.state_names)):
+        raise ValueError("source report contains an invalid selected model representation")
+    rhs = _make_rhs(coefficients, terms)
+    rng = np.random.default_rng(np.random.SeedSequence(target_seed).spawn(1)[0])
+    initials = tuple(target.initial_condition(rng) for _ in range(trajectories))
+    try:
+        score = _rollout_rmse(
+            rhs,
+            target,
+            initials,
+            dt=source_report.integration_step,
+            steps=source_report.integration_steps,
+        )
+        reason = None
+    except (FloatingPointError, ValueError, OverflowError) as error:
+        score = float("inf")
+        reason = str(error)
+    return TransferEvaluation(
+        source_environment=source_report.environment,
+        target_environment=target.name,
+        source_seed=source_report.seed,
+        target_seed=target_seed,
+        trajectories_evaluated=trajectories,
+        rollout_rmse=score,
+        transferred_without_refitting=True,
+        failure_reason=reason,
     )
