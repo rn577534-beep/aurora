@@ -31,9 +31,12 @@ Every candidate is constrained by maximum tree depth, node count, population,
 generation, and candidate limits. Evaluation uses immutable allowlisted
 expression nodes; it does not execute generated Python or arbitrary user code.
 The seeded search is reproducible. Training observations fit candidate
-coefficients and rank the evolutionary population; validation observations
-choose the sparse basis size; untouched test observations are reserved for
-final assessment. This is bounded symbolic grammar evolution, not unrestricted
+coefficients and rank the evolutionary population with a BIC-like objective:
+training residual loss plus a tree-node complexity penalty. Node count is only
+a complexity proxy, so this is a regularization heuristic rather than formal
+BIC or a calibrated model probability. Validation observations choose the
+sparse basis size; untouched test observations are reserved for final
+assessment. This is bounded symbolic grammar evolution, not unrestricted
 program synthesis or a guarantee of a global optimum.
 
 ## Trajectory-cluster bootstrap and structure stability
