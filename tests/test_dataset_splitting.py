@@ -135,3 +135,14 @@ def test_dataset_lineage_split_refuses_fewer_than_three_independent_components(t
     third, _ = _write_dataset(tmp_path, "linked-c", ["E", "F"], study="same-study")
     with pytest.raises(ValueError, match="at least three independent provenance groups"):
         split_datasets_by_lineage([first, second, third])
+
+
+def test_splits_reject_non_finite_fractions_and_non_integer_seeds(tmp_path):
+    manifest, csv_path = _write_dataset(tmp_path, "invalid-values", ["A", "B", "C"])
+    with pytest.raises(ValueError, match="finite"):
+        split_rows_by_provenance(
+            manifest, csv_path, train_fraction=float("nan"),
+            validation_fraction=0.15, test_fraction=0.15
+        )
+    with pytest.raises(ValueError, match="seed must be an integer"):
+        split_rows_by_provenance(manifest, csv_path, seed=1.5)
