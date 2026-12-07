@@ -1,4 +1,4 @@
-"""Run a group-held-out sparse-polynomial baseline on UCI Airfoil Self-Noise."""
+"""Compare sparse discovery with simple baselines on UCI Airfoil Self-Noise."""
 from __future__ import annotations
 
 import argparse
@@ -12,8 +12,41 @@ from aurora.datasets.airfoil import COLUMN_NAMES, make_group_holdout_indices
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 
 
+def _regression_baselines(
+    features: np.ndarray,
+    target: np.ndarray,
+    train: np.ndarray,
+    test: np.ndarray,
+) -> dict[str, dict[str, float]]:
+    """Fit train-mean and standardized ordinary-least-squares baselines."""
+    x_train, x_test = features[train], features[test]
+    y_train, y_test = target[train], target[test]
+
+    def score(prediction: np.ndarray) -> dict[str, float]:
+        rmse = float(np.sqrt(np.mean((y_test - prediction) ** 2)))
+        denominator = float(np.sum((y_test - np.mean(y_test)) ** 2))
+        r2 = (
+            1.0 - float(np.sum((y_test - prediction) ** 2)) / denominator
+            if denominator > 0.0 else float("nan")
+        )
+        return {"test_rmse_db": rmse, "test_r2": r2}
+
+    mean_prediction = np.full(y_test.shape, float(np.mean(y_train)))
+    means = np.mean(x_train, axis=0)
+    scales = np.std(x_train, axis=0)
+    scales = np.where(scales > 0.0, scales, 1.0)
+    design_train = np.column_stack((np.ones(x_train.shape[0]), (x_train - means) / scales))
+    design_test = np.column_stack((np.ones(x_test.shape[0]), (x_test - means) / scales))
+    coefficients = np.linalg.lstsq(design_train, y_train, rcond=None)[0]
+    linear_prediction = design_test @ coefficients
+    return {
+        "train_mean": score(mean_prediction),
+        "linear_least_squares": score(linear_prediction),
+    }
+
+
 def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dict:
-    """Evaluate across repeated held-out experimental-condition groups."""
+    """Evaluate three models across identical repeated held-out condition groups."""
     if repeats < 2:
         raise ValueError("repeats must be at least 2 for a repeatability report")
     metadata = json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -26,8 +59,7 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
     if matrix.shape != (1503, 6) or not np.isfinite(matrix).all():
         raise ValueError("expected 1503 complete finite measurements")
 
-    features = matrix[:, :5]
-    target = matrix[:, 5]
+    features, target = matrix[:, :5], matrix[:, 5]
     results = []
     group_count = None
     for seed in range(repeats):
@@ -38,6 +70,8 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
             group_count = observed_group_count
         elif group_count != observed_group_count:
             raise RuntimeError("experimental group count changed between repeats")
+
+        baselines = _regression_baselines(features, target, train, test)
         discovery = SparsePolynomialDiscovery(
             degree=2, threshold=1e-7, random_state=seed
         ).discover(
@@ -55,16 +89,33 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
             "seed": seed,
             "train_rows": metrics.train_count,
             "test_rows": metrics.test_count,
-            "train_rmse_db": metrics.train_rmse,
-            "test_rmse_db": metrics.test_rmse,
-            "test_r2": metrics.test_r2,
-            "selected_terms": len(discovery.candidate.terms),
-            "equation": discovery.candidate.equation,
-            "warnings": list(discovery.warnings),
+            "baselines": baselines,
+            "sparse_polynomial": {
+                "test_rmse_db": metrics.test_rmse,
+                "test_r2": metrics.test_r2,
+                "train_rmse_db": metrics.train_rmse,
+                "selected_terms": len(discovery.candidate.terms),
+                "equation": discovery.candidate.equation,
+                "warnings": list(discovery.warnings),
+            },
         })
 
-    rmse = np.asarray([item["test_rmse_db"] for item in results], dtype=float)
-    r2 = np.asarray([item["test_r2"] for item in results], dtype=float)
+    def metric_values(model: str, metric: str) -> np.ndarray:
+        if model == "sparse_polynomial":
+            return np.asarray([r[model][metric] for r in results], dtype=float)
+        return np.asarray([r["baselines"][model][metric] for r in results], dtype=float)
+
+    summary = {}
+    for model in ("train_mean", "linear_least_squares", "sparse_polynomial"):
+        rmse = metric_values(model, "test_rmse_db")
+        r2 = metric_values(model, "test_r2")
+        summary[model] = {
+            "median_test_rmse_db": float(np.median(rmse)),
+            "min_test_rmse_db": float(np.min(rmse)),
+            "max_test_rmse_db": float(np.max(rmse)),
+            "median_test_r2": float(np.median(r2)),
+        }
+
     return {
         "dataset_id": metadata["dataset_id"],
         "dataset_title": metadata["title"],
@@ -78,20 +129,23 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
         ],
         "experimental_group_count": group_count,
         "split_policy": "hold out complete unique experimental-condition groups",
-        "algorithm": "AURORA SparsePolynomialDiscovery, degree=2, threshold=1e-7",
+        "models": {
+            "train_mean": "constant prediction equal to training-target mean",
+            "linear_least_squares": "ordinary least squares with training-standardized inputs and intercept",
+            "sparse_polynomial": "AURORA SparsePolynomialDiscovery, degree=2, threshold=1e-7",
+        },
         "repeats": repeats,
-        "test_rmse_db_median": float(np.median(rmse)),
-        "test_rmse_db_min": float(np.min(rmse)),
-        "test_rmse_db_max": float(np.max(rmse)),
-        "test_r2_median": float(np.median(r2)),
+        "summary": summary,
         "runs": results,
         "created_at_utc": datetime.now(UTC).isoformat(),
         "interpretation_limits": [
-            "This is a predictive benchmark on one published wind-tunnel dataset.",
+            "All three models use exactly the same grouped train/test rows for each seed.",
+            "This is a predictive comparison on one published wind-tunnel dataset.",
             "Grouping holds out complete recorded conditions but does not prove statistical independence.",
-            "The polynomial model is not a validated aeroacoustic law or causal explanation.",
+            "A lower prediction error does not establish a validated aeroacoustic law or causal explanation.",
             "No hyperparameter tuning was performed on the held-out groups.",
-            "The dataset's dB target is retained as a logarithmic measurement and is not treated as a linear SI quantity.",
+            "The dB target is logarithmic and is not treated as a linearly scalable SI quantity.",
+            "The simple linear model is a generic statistical baseline, not a domain-expert physical model.",
         ],
     }
 
@@ -106,14 +160,17 @@ def main() -> None:
         "--provenance", type=Path,
         default=Path("artifacts/real-data/airfoil-self-noise/airfoil_self_noise.provenance.json"),
     )
-    parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--repeats", type=int, default=10)
     parser.add_argument("--output", type=Path, default=Path("airfoil-real-data-benchmark.json"))
     args = parser.parse_args()
     report = benchmark(args.data, args.provenance, repeats=args.repeats)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for model, metrics in report["summary"].items():
+        print(
+            f"{model}: median RMSE={metrics['median_test_rmse_db']:.4f} dB, "
+            f"median R²={metrics['median_test_r2']:.4f}"
+        )
     print(f"Benchmark report: {args.output}")
-    print(f"Median grouped-holdout RMSE: {report['test_rmse_db_median']:.4f} dB")
-    print(f"Median grouped-holdout R²: {report['test_r2_median']:.4f}")
 
 
 if __name__ == "__main__":
