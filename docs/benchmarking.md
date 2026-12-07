@@ -458,3 +458,39 @@ experimental provenance must also be checked. The existing Airfoil and Concrete
 datasets intentionally fail this gate: they measure different phenomena and
 different target quantities, so they must not be presented as a cross-dataset
 generalization experiment.
+
+
+## Frozen-model cross-dataset compatibility gate
+
+Before evaluating a frozen equation on a second dataset, compare the two
+provenance manifests:
+
+```python
+from aurora.datasets.compatibility import compare_dataset_compatibility
+
+gate = compare_dataset_compatibility(
+    "artifacts/source.provenance.json",
+    "artifacts/target.provenance.json",
+)
+if not gate.compatible:
+    raise ValueError("; ".join(gate.reasons))
+
+# Convert target measurements into the units used by the source-trained model.
+target_time_in_source_units = gate.convert_target_values_to_source_units(
+    "time", target_time_values
+)
+```
+
+The gate requires exact declared phenomenon and quantity-name matches, known
+convertible units, a different dataset ID, and different declared CSV SHA-256
+hashes. It reports target-to-source unit multipliers so a future evaluator can
+apply conversions before passing target features to a frozen model. Unknown
+units are rejected rather than guessed.
+
+This is a **schema and byte-identity gate**, not a completed cross-dataset
+experiment. Different hashes do not prove independent collection: copied rows,
+overlapping subjects, shared laboratories, or common upstream sources can still
+exist. A real frozen-model benchmark still needs compatible independent
+measurements, group/provenance overlap checks, a model adapter, and evaluation
+without target refitting. The current Airfoil and Concrete datasets remain
+incompatible and must not be compared as one physical task.
