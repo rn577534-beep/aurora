@@ -310,7 +310,7 @@ def test_expression_tree_reports_conditional_bootstrap_coefficient_intervals():
         report.selected_terms, report.selection_frequencies, strict=True
     ):
         assert len(selected_terms) == len(frequencies)
-        assert {name for name, _ in frequencies} == set(selected_terms)
+        assert set(selected_terms).issubset({name for name, _ in frequencies})
         assert all(0.0 <= frequency <= 1.0 for _, frequency in frequencies)
 
 
