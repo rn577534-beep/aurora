@@ -421,3 +421,20 @@ with DatasetCatalog("artifacts/scientific-data/catalog.sqlite") as catalog:
 The index stores metadata and paths, not copies of the source data. Metadata
 search is fast and does not reread CSV files; get() verifies the current file
 before use by default.
+
+
+### Build a catalog from the real-data pipeline
+
+After fetching the UCI datasets, index every valid CSV/manifest pair under
+the real-data directory:
+
+```bash
+python scripts/catalog_real_datasets.py \
+  --root artifacts/real-data \
+  --database artifacts/scientific-data/catalog.sqlite
+```
+
+The command emits a JSON summary of successful registrations and failures.
+The real-data GitHub Actions workflow now runs this automatically and uploads
+the SQLite catalog with the original data, provenance manifests, and benchmark
+reports.
