@@ -96,7 +96,63 @@ class AutonomousDiscoveryReport:
         return asdict(self)
 
 
+def _generate_virtual_system(seed: int) -> VirtualSystem:
+    """Create a seeded two-state ODE from a bounded allowlisted AST grammar.
+
+    Linear damping anchors each state; independently sampled cross-state
+    nonlinear terms create a fresh, reproducible test environment. This is a
+    finite grammar generator, not unrestricted equation synthesis.
+    """
+    rng = np.random.default_rng(np.random.SeedSequence([seed, 7319]))
+    damping_x = float(rng.uniform(0.35, 0.65))
+    damping_y = float(rng.uniform(0.35, 0.65))
+    x = Expression("variable", index=0)
+    y = Expression("variable", index=1)
+    xy = Expression("multiply", (x, y))
+    operators = ("sin", "tanh", "exp_neg_square")
+    selected = rng.choice(operators, size=2, replace=False)
+    feature_x = Expression(str(selected[0]), (xy,))
+    feature_y = Expression(str(selected[1]), (xy,))
+    cross_x = float(rng.uniform(0.025, 0.075))
+    cross_y = float(rng.uniform(0.025, 0.075))
+    linear_xy = float(rng.uniform(-0.04, 0.04))
+    linear_yx = float(rng.uniform(-0.04, 0.04))
+
+    def rhs(state: NDArray[np.float64]) -> NDArray[np.float64]:
+        row = state.reshape(1, -1)
+        nonlinear_x = float(evaluate_expression(feature_x, row)[0])
+        nonlinear_y = float(evaluate_expression(feature_y, row)[0])
+        return np.asarray([
+            -damping_x * state[0] + linear_xy * state[1] + cross_x * nonlinear_x,
+            -damping_y * state[1] + linear_yx * state[0] + cross_y * nonlinear_y,
+        ], dtype=float)
+
+    parameters = {
+        "damping_x": damping_x,
+        "damping_y": damping_y,
+        "linear_xy": linear_xy,
+        "linear_yx": linear_yx,
+        "nonlinear_x_amplitude": cross_x,
+        "nonlinear_y_amplitude": cross_y,
+        "nonlinear_x_operator": str(selected[0]),
+        "nonlinear_y_operator": str(selected[1]),
+        "nonlinear_argument": "(x*y)",
+        "generator_seed": float(seed),
+    }
+    return VirtualSystem(
+        name=f"evolved_generated_seed_{seed}",
+        state_names=("x", "y"),
+        parameters=parameters,
+        rhs=rhs,
+        initial_condition=lambda generator: np.asarray([
+            generator.uniform(-0.8, 0.8), generator.uniform(-0.8, 0.8)
+        ], dtype=float),
+    )
+
+
 def _system(name: str, *, seed: int = 42) -> VirtualSystem:
+    if name == "evolved_generated":
+        return _generate_virtual_system(seed)
     if name == "generated":
         rng = np.random.default_rng(seed)
         decay = float(rng.uniform(0.55, 1.0))
