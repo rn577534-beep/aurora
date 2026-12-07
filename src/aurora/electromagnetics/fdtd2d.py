@@ -1,8 +1,8 @@
 """Two-dimensional TMz Yee-grid FDTD baseline for homogeneous lossless media.
 
 Ez is sampled at integer time and cell nodes; Hx/Hy are staggered in space
-and half a time step. PEC outer boundaries are used. This is not a general
-3D solver and does not implement absorbing boundaries or material interfaces.
+and half a time step. PEC or first-order Mur absorbing boundaries are available.
+Mur is an approximate, frequency/angle-dependent absorber, not a PML.
 """
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ class FDTD2DTMzConfig:
     source_width: float
     epsilon_r: float = 1.0
     mu_r: float = 1.0
+    boundary_condition: str = "pec"
 
     def __post_init__(self) -> None:
         if self.nx < 4 or self.ny < 4 or self.steps < 1:
@@ -50,6 +51,8 @@ class FDTD2DTMzConfig:
             raise ValueError("source_j must be an interior Ez index")
         if self.courant_number > 1.0:
             raise ValueError("unstable 2D FDTD grid: Courant number must be <= 1")
+        if self.boundary_condition not in {"pec", "mur1"}:
+            raise ValueError("boundary_condition must be 'pec' or 'mur1'")
 
     @property
     def wave_speed(self) -> float:
@@ -87,10 +90,11 @@ def simulate_fdtd_2d_tmz(
     *,
     execution_budget: ExecutionBudget | None = None,
 ) -> FDTD2DTMzResult:
-    """Run a 2D TMz Yee simulation with a soft source and PEC outer boundary.
+    """Run a 2D TMz Yee simulation with PEC or first-order Mur boundaries.
 
-    The complete field history is retained in memory. Estimated memory checks
-    happen before allocation; cancellation/time/step checks occur per iteration.
+    Mur-1 edge updates use the previous boundary and adjacent interior samples.
+    Corner values average the two edge estimates; this simple corner treatment
+    is approximate. The complete field history is retained in memory.
     """
     eps = EPSILON_0 * config.epsilon_r
     mu = MU_0 * config.mu_r
@@ -133,11 +137,46 @@ def simulate_fdtd_2d_tmz(
         ez[step + 1, config.source_i, config.source_j] += (
             config.source_amplitude * np.exp(-0.5 * normalized**2)
         )
-        # PEC walls enforce zero tangential electric field at the outer boundary.
-        ez[step + 1, 0, :] = 0.0
-        ez[step + 1, -1, :] = 0.0
-        ez[step + 1, :, 0] = 0.0
-        ez[step + 1, :, -1] = 0.0
+        if config.boundary_condition == "pec":
+            # PEC walls enforce zero tangential electric field at the outer boundary.
+            ez[step + 1, 0, :] = 0.0
+            ez[step + 1, -1, :] = 0.0
+            ez[step + 1, :, 0] = 0.0
+            ez[step + 1, :, -1] = 0.0
+        else:
+            # First-order Mur: c*dt/dn reflection coefficient for each axis.
+            rx = (config.wave_speed * config.dt - config.dx) / (
+                config.wave_speed * config.dt + config.dx
+            )
+            ry = (config.wave_speed * config.dt - config.dy) / (
+                config.wave_speed * config.dt + config.dy
+            )
+            old = ez[step]
+            new = ez[step + 1]
+            left = old[1, 1:-1] + rx * (new[1, 1:-1] - old[0, 1:-1])
+            right = old[-2, 1:-1] + rx * (new[-2, 1:-1] - old[-1, 1:-1])
+            bottom = old[1:-1, 1] + ry * (new[1:-1, 1] - old[1:-1, 0])
+            top = old[1:-1, -2] + ry * (new[1:-1, -2] - old[1:-1, -1])
+            new[0, 1:-1] = left
+            new[-1, 1:-1] = right
+            new[1:-1, 0] = bottom
+            new[1:-1, -1] = top
+            new[0, 0] = 0.5 * (
+                old[1, 0] + rx * (new[1, 0] - old[0, 0])
+                + old[0, 1] + ry * (new[0, 1] - old[0, 0])
+            )
+            new[0, -1] = 0.5 * (
+                old[1, -1] + rx * (new[1, -1] - old[0, -1])
+                + old[0, -2] + ry * (new[0, -2] - old[0, -1])
+            )
+            new[-1, 0] = 0.5 * (
+                old[-2, 0] + rx * (new[-2, 0] - old[-1, 0])
+                + old[-1, 1] + ry * (new[-1, 1] - old[-1, 0])
+            )
+            new[-1, -1] = 0.5 * (
+                old[-2, -1] + rx * (new[-2, -1] - old[-1, -1])
+                + old[-1, -2] + ry * (new[-1, -2] - old[-1, -1])
+            )
         energy[step + 1] = 0.5 * config.dx * config.dy * (
             eps * np.sum(ez[step + 1] ** 2)
             + mu * (np.sum(hx[step] ** 2) + np.sum(hy[step] ** 2))
