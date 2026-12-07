@@ -117,6 +117,7 @@ def search_equation_candidates(
     max_degree: int = 3,
     thresholds: Sequence[float] = (1e-8, 1e-5, 1e-3, 1e-2),
     max_mutation_rounds: int = 8,
+    structural_mutation_rounds: int = 2,
     state_dimensions: dict[str, Dimension] | None = None,
     time_dimension: Dimension | None = None,
     include_nonlinear_transforms: bool = True,
@@ -136,7 +137,10 @@ def search_equation_candidates(
         raise ValueError("search data must be finite")
     if not 1 <= max_degree <= 3:
         raise ValueError("max_degree must be from 1 through 3")
-    if not thresholds or len(thresholds) > 8 or max_mutation_rounds < 1:
+    if (
+        not thresholds or len(thresholds) > 8 or max_mutation_rounds < 1
+        or structural_mutation_rounds < 0 or structural_mutation_rounds > 8
+    ):
         raise ValueError("search mutation budget is invalid")
     if any(not np.isfinite(value) or value < 0 or value >= 1 for value in thresholds):
         raise ValueError("thresholds must be finite values in [0, 1)")
@@ -166,6 +170,7 @@ def search_equation_candidates(
 
     candidates: list[EquationCandidate] = []
     previous_by_degree: dict[int, str] = {}
+    structural_search_index = 0
     for degree in range(1, max_degree + 1):
         library = build_feature_library(
             len(state_names), degree,
@@ -232,4 +237,85 @@ def search_equation_candidates(
                 coefficient_dimensions=coefficient_dimensions,
             ))
             previous_by_degree[degree] = search_id
+
+            # Greedy structural mutation: propose adding or removing one
+            # allowlisted term, refit every proposal, and retain the proposal
+            # with the best BIC-like score. No generated code is executed.
+            structural_active = list(np.flatnonzero(active))
+            structural_parent = search_id
+            structural_coefficients = compact_coefficients
+            structural_terms = active_terms
+            observation_count = derivatives.shape[0]
+            output_count = derivatives.shape[1]
+
+            def structural_score(
+                selected: list[int],
+            ) -> tuple[float, NDArray[np.float64], float]:
+                matrix = design[:, selected]
+                fitted_coefficients = np.linalg.lstsq(
+                    matrix, derivatives, rcond=None
+                )[0]
+                errors = derivatives - matrix @ fitted_coefficients
+                rss = float(np.sum(np.square(errors)))
+                rmse_value = float(np.sqrt(np.mean(np.square(errors))))
+                parameter_count = len(selected) * output_count
+                mean_square = max(rss / (observation_count * output_count), 1e-30)
+                score = (
+                    observation_count * output_count * np.log(mean_square)
+                    + parameter_count * np.log(observation_count)
+                )
+                return score, fitted_coefficients, rmse_value
+
+            current_score, _, _ = structural_score(structural_active)
+            for structural_round in range(structural_mutation_rounds):
+                proposals: list[tuple[float, str, list[int], NDArray[np.float64], float]] = []
+                for term_index in structural_active:
+                    if len(structural_active) <= 1:
+                        break
+                    proposal = [value for value in structural_active if value != term_index]
+                    score, fitted_coefficients, proposal_rmse = structural_score(proposal)
+                    proposals.append((
+                        score, f"remove:{allowed_terms[term_index].label}",
+                        proposal, fitted_coefficients, proposal_rmse,
+                    ))
+                for term_index in range(len(allowed_terms)):
+                    if term_index in structural_active:
+                        continue
+                    proposal = sorted([*structural_active, term_index])
+                    score, fitted_coefficients, proposal_rmse = structural_score(proposal)
+                    proposals.append((
+                        score, f"add:{allowed_terms[term_index].label}",
+                        proposal, fitted_coefficients, proposal_rmse,
+                    ))
+                if not proposals:
+                    break
+                best = min(proposals, key=lambda item: (item[0], item[1]))
+                if best[0] >= current_score - 1e-10:
+                    break
+                current_score, mutation, structural_active, structural_coefficients, structural_rmse = best
+                structural_terms = tuple(allowed_terms[index] for index in structural_active)
+                structural_search_index += 1
+                structural_id = f"d{degree}-m{round_index}-s{structural_round}"
+                structural_dimensions: tuple[tuple[str, ...], ...] = ()
+                if state_dimensions is not None:
+                    structural_dimensions = tuple(
+                        tuple(str(value) for value in (
+                            (state_dimensions[output_name] / time_dimension)
+                            / term_dimension(term)
+                        ).exponents)
+                        for output_name in state_names
+                        for term in structural_terms
+                    )
+                candidates.append(EquationCandidate(
+                    search_id=structural_id,
+                    parent_search_id=structural_parent,
+                    mutation=mutation,
+                    degree=degree,
+                    sparsity_threshold=float(threshold),
+                    terms=structural_terms,
+                    coefficients=structural_coefficients,
+                    training_rmse=structural_rmse,
+                    coefficient_dimensions=structural_dimensions,
+                ))
+                structural_parent = structural_id
     return tuple(candidates)
