@@ -25,6 +25,7 @@ from aurora.discovery.equation_grammar import (
 )
 from aurora.discovery.noisy_data import add_measurement_noise, differentiate_trajectories
 from aurora.discovery.expression_tree import (
+    Expression,
     ExpressionBasisFit,
     discover_expression_basis,
     evaluate_expression,
@@ -833,7 +834,7 @@ class AutonomousTreeDiscoveryReport:
     validation_rollout_rmse: float
     final_test_rollout_rmse: float
     candidate_features_per_equation: tuple[int, ...]
-    selected_features: tuple[tuple[object, ...], ...]
+    selected_features: tuple[tuple[Expression, ...], ...]
     selected_coefficients: tuple[tuple[float, ...], ...]
     feature_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
     coefficient_dimensions: tuple[tuple[tuple[str, ...], ...], ...] | None
