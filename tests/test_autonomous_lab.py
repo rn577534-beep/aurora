@@ -1,0 +1,49 @@
+import numpy as np
+import pytest
+
+from aurora.autonomous_lab import run_autonomous_discovery, run_virtual_discovery_suite
+
+
+@pytest.mark.parametrize(
+    ("environment", "expected_terms"),
+    [
+        ("exponential_decay", {"x"}),
+        ("logistic_growth", {"population", "population^2"}),
+        ("damped_oscillator", {"position", "velocity"}),
+    ],
+)
+def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
+    report = run_autonomous_discovery(environment, seed=11)
+    assert report.generated_trajectories == {"training": 12, "validation": 4, "test": 4}
+    assert len(report.candidate_trials) == 3
+    assert expected_terms.issubset(set(report.selected_active_terms))
+    assert np.isfinite(report.final_test_rollout_rmse)
+    assert report.final_test_rollout_rmse < 1e-5
+    assert all(trial.validation_rollout_rmse >= 0 for trial in report.candidate_trials)
+
+
+def test_suite_is_reproducible():
+    first = run_virtual_discovery_suite(seed=7)
+    second = run_virtual_discovery_suite(seed=7)
+    assert [item.selected_equations for item in first] == [item.selected_equations for item in second]
+    assert [item.final_test_rollout_rmse for item in first] == [item.final_test_rollout_rmse for item in second]
+
+
+@pytest.mark.parametrize("environment", ["unknown", "", "heat_equation"])
+def test_unknown_virtual_environment_is_rejected(environment):
+    with pytest.raises(ValueError, match="unknown virtual environment"):
+        run_autonomous_discovery(environment)
+
+
+@pytest.mark.parametrize("degree", [0, 4, True])
+def test_degree_is_bounded(degree):
+    with pytest.raises(ValueError, match="max_degree"):
+        run_autonomous_discovery("exponential_decay", max_degree=degree)
+
+
+def test_virtual_lab_enforces_step_budget():
+    with pytest.raises(ValueError, match="resource limit"):
+        run_autonomous_discovery(
+            "exponential_decay", duration=10, dt=0.001,
+            training_trajectories=12, validation_trajectories=8, test_trajectories=8,
+        )
