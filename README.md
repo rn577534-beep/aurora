@@ -23,6 +23,7 @@ AURORA is an open, modular foundation for AI-assisted scientific research. Its f
 - [x] Optional PySR symbolic-regression adapter
 - [x] Optional PySINDy time-series ODE adapter with forward holdout
 - [x] Dataset provenance records and immutable experiment manifests
+- [x] JSON dataset-manifest integrity verification (CSV hash, row count, schema, units metadata)
 - [x] Numeric CSV ingestion with SHA-256 source-file fingerprinting
 - [x] Evidence derivation graph with declared source-independence groups
 - [x] Pre-registered held-out falsification checks
@@ -383,3 +384,19 @@ This benchmark uses generated mathematical fixtures only; it is not evidence fro
 ## License
 
 MIT. Third-party solver adapters will retain their upstream licenses and attribution requirements.
+
+
+### Verify a dataset's provenance manifest
+
+The real-data fetchers create a normalized CSV and a JSON provenance manifest.
+Verify that the local file still matches the declared digest, row count, column
+order, and unit metadata:
+
+```bash
+python scripts/verify_dataset_manifest.py \
+  artifacts/real-data/airfoil-self-noise/airfoil_self_noise.provenance.json \
+  artifacts/real-data/airfoil-self-noise/airfoil_self_noise.csv
+```
+
+The command exits non-zero if the local CSV and manifest disagree. It checks
+internal consistency, not source authenticity or scientific validity.
