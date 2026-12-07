@@ -46,15 +46,18 @@ def benchmark(csv_path: Path, provenance_path: Path, *, repeats: int = 5) -> dic
             raise RuntimeError("experimental group count changed between repeats")
 
         baselines = _regression_baselines(features, target, train, test, target_unit="db")
+        polynomial_rows = np.concatenate((train, test))
+        polynomial_train = np.arange(train.size, dtype=np.int64)
+        polynomial_test = np.arange(train.size, polynomial_rows.size, dtype=np.int64)
         discovery = SparsePolynomialDiscovery(
             degree=2, threshold=1e-7, random_state=seed
         ).discover(
-            features,
-            target,
+            features[polynomial_rows],
+            target[polynomial_rows],
             feature_names=(
                 "frequency", "angle", "chord", "flow_speed", "displacement_thickness"
             ),
-            split_indices=(train, test),
+            split_indices=(polynomial_train, polynomial_test),
         )
         x_mean = np.mean(features[train], axis=0)
         x_scale = np.std(features[train], axis=0)
