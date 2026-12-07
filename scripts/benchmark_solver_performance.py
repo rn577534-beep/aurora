@@ -56,7 +56,7 @@ def benchmark(*, repeats: int = 3) -> dict[str, object]:
             (steps + 1) * cells + steps * (cells - 1)
             + 2 * (steps + 1) + steps
         )
-        timing = _measure(lambda: simulate_fdtd_1d(cfg), repeats)
+        timing = _measure(lambda cfg=cfg: simulate_fdtd_1d(cfg), repeats)
         updates = cells * steps
         cases.append({
             "solver": "fdtd1d", "cells": cells, "steps": steps,
@@ -81,7 +81,7 @@ def benchmark(*, repeats: int = 3) -> dict[str, object]:
             + steps * (n - 1) * n
             + steps + 1
         )
-        timing = _measure(lambda: simulate_fdtd_2d_tmz(cfg), repeats)
+        timing = _measure(lambda cfg=cfg: simulate_fdtd_2d_tmz(cfg), repeats)
         updates = n * n * steps
         cases.append({
             "solver": "fdtd2d_tmz_mur1", "nx": n, "ny": n, "steps": steps,
