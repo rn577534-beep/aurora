@@ -20,6 +20,14 @@ def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
     assert len({trial.search_id for trial in report.candidate_trials}) == len(report.candidate_trials)
     assert all(trial.search_id for trial in report.candidate_trials)
     assert report.finalist_search_ids
+    assert report.generations_completed == 3
+    assert len(report.generation_candidate_counts) == 4
+    assert all(count >= 0 for count in report.generation_candidate_counts)
+    evolved = [trial for trial in report.candidate_trials if trial.generation > 0]
+    assert evolved
+    assert all(trial.mutation.startswith("crossover:") for trial in evolved)
+    trial_ids = {trial.search_id for trial in report.candidate_trials}
+    assert all(trial.parent_search_id in trial_ids for trial in evolved)
     assert len(report.finalist_search_ids) <= 24
     finalists = [
         trial for trial in report.candidate_trials
@@ -31,7 +39,7 @@ def test_virtual_lab_recovers_expected_structure(environment, expected_terms):
         trial.search_id for trial in finalists
     }
     assert all(
-        trial.mutation.startswith(("sparsity_threshold:", "add:", "remove:"))
+        trial.mutation.startswith(("sparsity_threshold:", "add:", "remove:", "replace:", "crossover:"))
         for trial in report.candidate_trials
     )
     assert expected_terms.issubset(set(report.selected_active_terms))
@@ -105,3 +113,28 @@ def test_virtual_lab_population_size_is_bounded_and_configurable():
     assert 1 <= len(report.finalist_search_ids) <= 5
     with pytest.raises(ValueError, match="population_size"):
         run_autonomous_discovery("exponential_decay", population_size=1)
+
+
+def test_evolution_generation_budget_is_configurable_and_bounded():
+    report = run_autonomous_discovery(
+        "exponential_decay", seed=37, evolution_generations=1, population_size=6
+    )
+    assert report.generations_completed == 1
+    assert len(report.generation_candidate_counts) == 2
+    assert report.generation_candidate_counts[1] <= 6
+    with pytest.raises(ValueError, match="evolution_generations"):
+        run_autonomous_discovery("exponential_decay", evolution_generations=11)
+
+
+def test_evolutionary_search_is_reproducible():
+    first = run_autonomous_discovery(
+        "generated", seed=43, evolution_generations=2, population_size=8
+    )
+    second = run_autonomous_discovery(
+        "generated", seed=43, evolution_generations=2, population_size=8
+    )
+    assert first.selected_equations == second.selected_equations
+    assert first.generation_candidate_counts == second.generation_candidate_counts
+    assert [item.mutation for item in first.candidate_trials] == [
+        item.mutation for item in second.candidate_trials
+    ]
