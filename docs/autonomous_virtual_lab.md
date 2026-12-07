@@ -242,3 +242,17 @@ coefficient adjustment occurs. The transfer report includes the target
 parameters and rollout RMSE. A poor score is an informative generalization
 failure, not a reason to refit silently. This remains a simulator-to-simulator
 stress test rather than independent experimental validation.
+
+
+## Coefficient uncertainty and transfer failure diagnosis
+
+The expression-tree discovery report now includes percentile intervals from a
+row bootstrap of the training design matrix for each selected coefficient.
+The bootstrap is conditional on the already-selected feature set. It does not
+account for feature-selection uncertainty, correlated trajectory samples,
+measurement-system bias, or model misspecification; the intervals are
+diagnostic rather than a complete physical uncertainty budget.
+
+The no-refit transfer evaluator now records an explicit failure reason when
+the target rollout diverges, becomes non-finite, or otherwise fails. A failed
+rollout is reported with infinite RMSE rather than being silently omitted.
