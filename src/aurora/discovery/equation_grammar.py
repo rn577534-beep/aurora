@@ -27,6 +27,10 @@ class FeatureTerm:
             return "1"
         if self.kind == "polynomial":
             return "*".join(f"state_{index}" for index in self.indices)
+        if self.kind in {"sin_product", "tanh_product", "exp_neg_product_square"}:
+            return f"{self.kind}(" + "*".join(
+                f"state_{index}" for index in self.indices
+            ) + ")"
         return f"{self.kind}(state_{self.indices[0]})"
 
 
