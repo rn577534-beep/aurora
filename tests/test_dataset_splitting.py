@@ -9,9 +9,9 @@ from aurora.datasets.splitting import split_datasets_by_lineage, split_rows_by_p
 
 
 def _write_dataset(root, dataset_id, groups, *, study=None, upstream=()):
-    rows = ["time_s,subject_id,value_m"]
+    rows = ["time_s,record_id,subject_id,value_m"]
     for index, group in enumerate(groups):
-        rows.append(f"{index},{group},{index * 2 + 1}")
+        rows.append(f"{index},record-{index},{group},{index * 2 + 1}")
     data = ("\n".join(rows) + "\n").encode()
     csv_path = root / f"{dataset_id}.csv"
     csv_path.write_bytes(data)
@@ -23,10 +23,10 @@ def _write_dataset(root, dataset_id, groups, *, study=None, upstream=()):
         "retrieved_at_utc": "2026-12-07T12:00:00+00:00",
         "csv_sha256": hashlib.sha256(data).hexdigest(),
         "row_count": len(groups),
-        "column_names": ["time_s", "subject_id", "value_m"],
-        "column_units": ["s", "1", "m"],
-        "column_roles": ["time", "group", "target"],
-        "column_quantities": ["time", "subject", "position"],
+        "column_names": ["time_s", "record_id", "subject_id", "value_m"],
+        "column_units": ["s", "1", "1", "m"],
+        "column_roles": ["time", "identifier", "group", "target"],
+        "column_quantities": ["time", "record", "subject", "position"],
         "upstream_source_ids": list(upstream),
     }
     if study:
@@ -69,7 +69,7 @@ def test_row_split_refuses_missing_group_identifiers(tmp_path):
 def test_row_split_refuses_to_randomly_split_without_group_columns(tmp_path):
     manifest, csv_path = _write_dataset(tmp_path, "no-group", ["A", "B", "C"])
     payload = json.loads(manifest.read_text(encoding="utf-8"))
-    payload["column_roles"] = ["time", "metadata", "target"]
+    payload["column_roles"] = ["time", "metadata", "metadata", "target"]
     manifest.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="no group/identifier"):
         split_rows_by_provenance(manifest, csv_path)
@@ -97,7 +97,7 @@ def test_dataset_lineage_split_keeps_connected_studies_together(tmp_path):
 
 def test_dataset_lineage_split_rejects_corrupt_dataset(tmp_path):
     manifest, csv_path = _write_dataset(tmp_path, "bad", ["A", "B", "C"])
-    csv_path.write_text("time_s,subject_id,value_m\n0,X,9\n", encoding="utf-8")
+    csv_path.write_text("time_s,record_id,subject_id,value_m\n0,record-0,X,9\n", encoding="utf-8")
     with pytest.raises(ValueError, match="integrity verification failed"):
         split_datasets_by_lineage([manifest])
 
