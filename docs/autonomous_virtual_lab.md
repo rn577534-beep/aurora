@@ -16,14 +16,20 @@ provided by a caller.
    a saturating rational transform.
 4. Fits candidate vector fields with sequential thresholded least squares.
 5. Mutates candidate sparsity by trying a bounded sequence of thresholds.
-   Each candidate records a search ID, its parent candidate, and the mutation.
-6. Applies every candidate equation as an ODE right-hand side and numerically
+6. Performs greedy structural mutations: proposes adding or removing one
+   allowlisted feature, refits each proposal, and keeps the best improvement
+   under a BIC-like training score. Every child records its parent and exact
+   mutation, making the search lineage auditable.
+7. Applies every candidate equation as an ODE right-hand side and numerically
    integrates it with RK4 in the virtual environment.
-7. Selects using validation rollout error, preferring simpler candidates on
+8. Selects using validation rollout error, preferring simpler candidates on
    ties, then evaluates the selected candidate on untouched test trajectories.
 
-The default search evaluates up to 12 candidates per environment (three polynomial degree
-settings multiplied by four sparsity thresholds). The fourth environment provides a
+The default search starts with up to 12 sparse candidates per environment
+(three polynomial degree settings multiplied by four sparsity thresholds),
+then adds up to two structural mutations per sparse candidate when a proposal
+improves the BIC-like training score. The actual candidate count therefore
+varies with the data and is bounded by the mutation budget. The fourth environment provides a
 held-out recovery check for a genuinely trigonometric right-hand side. The grammar and mutation
 budget are bounded; generated source code is never executed.
 
@@ -80,8 +86,10 @@ polynomials, but are still single-variable transforms rather than arbitrary
 nested expression trees. It does not search general rational functions,
 partial differential equations, or unrestricted symbolic programs. With SI
 metadata supplied, transforms are admitted only for dimensionless state inputs.
-Threshold variants provide deterministic sparsity refinement, not a general
-evolutionary or reinforcement-learning researcher.
+Threshold variants and one-term add/remove mutations provide deterministic,
+local structure refinement. The BIC-like score is a search heuristic, not a
+probability that a model is true; this is not an unrestricted evolutionary or
+reinforcement-learning researcher.
 
 The test trajectories are generated separately from training and validation,
 but they are still synthetic. Passing these tests verifies the implementation
