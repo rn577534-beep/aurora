@@ -88,11 +88,13 @@ noisy mode estimates derivatives from corrupted samples; real experimental
 data may also have unknown calibration, correlated noise, missing variables,
 and latent states.
 
-The candidate grammar now includes polynomial interactions and a small set of
-explicitly allowlisted transforms (`sin`, `cos`, `tanh`, `exp(-x²)`,
-`log(1+x²)`, and `x/(1+x²)`). These features extend structural coverage beyond
-polynomials, but are still single-variable transforms rather than arbitrary
-nested expression trees. It does not search general rational functions,
+The candidate grammar includes polynomial interactions, unary transforms
+(`sin`, `cos`, `tanh`, `exp(-x²)`, `log(1+x²)`, and `x/(1+x²)`), plus
+a bounded compositional layer over pairwise state products
+(`sin(x*y)`, `tanh(x*y)`, and `exp(-(x*y)²)`). Pair-product transforms are
+admitted under SI constraints only when the product is dimensionless. This
+expands the search space but remains a finite, allowlisted grammar rather than
+arbitrary nested expression trees. It does not search general rational functions,
 partial differential equations, or unrestricted symbolic programs. With SI
 metadata supplied, transforms are admitted only for dimensionless state inputs.
 Threshold variants and one-term add/remove/replace mutations provide deterministic,
@@ -100,13 +102,13 @@ local structure refinement. Replacement is a greedy proposal and may be skipped
 when no inactive feature is available or when its BIC-like score does not improve.
 A diversity-controlled finalist population then collapses identical
 (degree, active-term) structures and keeps the best validation representative.
-The evolutionary stage is a deliberately simple genetic-style search over a
-fixed feature grammar. It does not evolve arbitrary syntax trees, optimize
-continuous constants through genetic operators, or support unrestricted
-symbolic programs. Evolved offspring currently do not propagate inferred SI
-coefficient-dimension metadata; SI dimensional filtering still applies to the
-parent feature grammar, but offspring dimension reporting needs a separate
-follow-up implementation. The BIC-like score is a search heuristic, not a
+The evolutionary stage is a deliberately bounded genetic-style search over a
+finite feature grammar. It combines parent feature sets and applies add/remove
+mutations, with a maximum of 32 features per offspring. It propagates inferred
+SI coefficient dimensions to evolved offspring and filters nonlinear terms
+whose function arguments are not dimensionless. It does not yet evolve
+arbitrary syntax trees or optimize continuous constants through genetic
+operators. The BIC-like score is a search heuristic, not a
 probability that a model is true; this is not an unrestricted evolutionary or
 reinforcement-learning researcher.
 
