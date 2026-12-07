@@ -12,7 +12,8 @@ from aurora.datasets.manifest import verify_dataset_manifest
 def _manifest(tmp_path, dataset_id, phenomenon, *, units=("s", "m"), roles=("feature", "target"),
               quantities=("time", "position")):
     csv_path = tmp_path / f"{dataset_id}.csv"
-    offset = sum(dataset_id.encode("utf-8")) % 97\n    csv_path.write_text(f"time,position\\n0,{offset}\\n1,{offset + 1}\\n", encoding="utf-8")
+    offset = sum(dataset_id.encode("utf-8")) % 97
+    csv_path.write_text(f"time,position\n0,{offset}\n1,{offset + 1}\n", encoding="utf-8")
     payload = {
         "dataset_id": dataset_id,
         "title": dataset_id,
