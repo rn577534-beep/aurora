@@ -524,3 +524,50 @@ compatible, so this command must not be run across them as if they measured
 the same physical task. A successful synthetic regression test validates
 software behavior only; a real scientific generalization result requires
 independently collected, semantically compatible measurements.
+
+
+## Frozen symbolic-equation cross-dataset evaluation
+
+The linear baseline is now complemented by
+`aurora.datasets.symbolic_cross_dataset`. It accepts an immutable
+`FrozenSymbolicEquation` containing allowlisted AURORA expression trees,
+coefficients, the exact semantic state-quantity order, and one target quantity.
+It verifies both dataset manifests, applies the same conservative compatibility
+gate, converts target features and labels into source units, and evaluates the
+identical frozen equation on both datasets. It never fits on either dataset;
+the equation is expected to have been discovered and frozen in an earlier
+training workflow.
+
+Example:
+
+```python
+from aurora.discovery.expression_tree import Expression
+from aurora.datasets.symbolic_cross_dataset import (
+    FrozenSymbolicEquation,
+    run_frozen_symbolic_cross_dataset_evaluation,
+)
+
+equation = FrozenSymbolicEquation(
+    model_id="discovery-run-001-equation-0",
+    state_quantities=("time",),
+    target_quantity="position",
+    features=(Expression("variable", index=0),),
+    coefficients=(2.0,),
+)
+report = run_frozen_symbolic_cross_dataset_evaluation(
+    equation,
+    "artifacts/source.provenance.json",
+    "artifacts/source.csv",
+    "artifacts/target.provenance.json",
+    "artifacts/target.csv",
+)
+print(report.to_dict())
+```
+
+The equation object is a single-output adapter, not yet an automatic importer
+for every `AutonomousTreeDiscoveryReport`; callers must explicitly map the
+report's state names to manifest quantity names and select one output equation.
+AST evaluation uses only AURORA's allowlisted expression evaluator—never
+`eval` or generated Python. A passing software test is not evidence of
+scientific generalization. Distinct file hashes still do not establish
+independent sampling or eliminate row/group overlap.
