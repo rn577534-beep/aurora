@@ -1,0 +1,251 @@
+"""Bounded symbolic expression-tree generation and constant fitting.
+
+Only immutable allowlisted nodes are evaluated; no Python source, eval, or
+user-supplied callable is executed. Constant fitting uses training arrays only.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+from typing import Iterable
+
+import numpy as np
+from numpy.typing import NDArray
+
+from aurora.constraints.dimensions import Dimension
+
+
+@dataclass(frozen=True, slots=True)
+class Expression:
+    op: str
+    children: tuple[Expression, ...] = ()
+    index: int | None = None
+    value: float | None = None
+
+    def __post_init__(self) -> None:
+        arity = {
+            "variable": 0, "constant": 0, "add": 2, "multiply": 2,
+            "sin": 1, "cos": 1, "tanh": 1, "exp_neg_square": 1,
+        }
+        if self.op not in arity or len(self.children) != arity[self.op]:
+            raise ValueError("invalid expression operation or arity")
+        if self.op == "variable" and (self.index is None or self.index < 0):
+            raise ValueError("variable nodes require a non-negative index")
+        if self.op == "constant" and (self.value is None or not isfinite(self.value)):
+            raise ValueError("constant nodes require a finite value")
+        if self.op not in {"variable", "constant"} and (self.index is not None or self.value is not None):
+            raise ValueError("operator nodes cannot carry leaf data")
+
+    @property
+    def node_count(self) -> int:
+        return 1 + sum(child.node_count for child in self.children)
+
+    @property
+    def depth(self) -> int:
+        return 1 + max((child.depth for child in self.children), default=0)
+
+    def canonical(self) -> str:
+        if self.op == "variable":
+            return f"x{self.index}"
+        if self.op == "constant":
+            return f"{self.value:.8g}"
+        if self.op in {"sin", "cos", "tanh", "exp_neg_square"}:
+            label = "exp(-x^2)" if self.op == "exp_neg_square" else self.op
+            return f"{label}({self.children[0].canonical()})"
+        symbol = "+" if self.op == "add" else "*"
+        parts = sorted(child.canonical() for child in self.children) if self.op in {"add", "multiply"} else [c.canonical() for c in self.children]
+        return f"({parts[0]}{symbol}{parts[1]})"
+
+
+def evaluate_expression(
+    expression: Expression, states: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Evaluate an allowlisted tree over a finite (observations, states) matrix."""
+    if states.ndim != 2 or not np.isfinite(states).all():
+        raise ValueError("states must be a finite two-dimensional array")
+
+    def visit(node: Expression) -> NDArray[np.float64]:
+        if node.op == "variable":
+            if node.index is None or node.index >= states.shape[1]:
+                raise ValueError("expression references an unavailable state variable")
+            return states[:, node.index]
+        if node.op == "constant":
+            return np.full(states.shape[0], float(node.value), dtype=float)
+        values = [visit(child) for child in node.children]
+        if node.op == "add":
+            result = values[0] + values[1]
+        elif node.op == "multiply":
+            result = values[0] * values[1]
+        elif node.op == "sin":
+            result = np.sin(values[0])
+        elif node.op == "cos":
+            result = np.cos(values[0])
+        elif node.op == "tanh":
+            result = np.tanh(values[0])
+        else:
+            result = np.exp(-np.square(values[0]))
+        if not np.isfinite(result).all():
+            raise FloatingPointError("expression evaluation became non-finite")
+        return result
+
+    return visit(expression)
+
+
+def infer_expression_dimension(
+    expression: Expression, state_dimensions: tuple[Dimension, ...]
+) -> Dimension:
+    """Infer SI dimensions recursively; reject invalid sums and transcendental inputs."""
+    if expression.op == "variable":
+        if expression.index is None or expression.index >= len(state_dimensions):
+            raise ValueError("missing SI dimension for expression variable")
+        return state_dimensions[expression.index]
+    if expression.op == "constant":
+        return Dimension.dimensionless()
+    dimensions = [
+        infer_expression_dimension(child, state_dimensions)
+        for child in expression.children
+    ]
+    if expression.op == "add":
+        if dimensions[0] != dimensions[1]:
+            raise ValueError("addition requires identical dimensions")
+        return dimensions[0]
+    if expression.op == "multiply":
+        return dimensions[0] * dimensions[1]
+    if dimensions[0] != Dimension.dimensionless():
+        raise ValueError(f"{expression.op} requires a dimensionless argument")
+    return Dimension.dimensionless()
+
+
+def generate_expression_trees(
+    state_count: int, *, max_depth: int = 2, max_nodes: int = 4
+) -> tuple[Expression, ...]:
+    """Generate a deterministic finite grammar of shallow expression trees."""
+    if not 1 <= state_count <= 8:
+        raise ValueError("state_count must be from 1 through 8")
+    if not 1 <= max_depth <= 4 or not 1 <= max_nodes <= 31:
+        raise ValueError("tree bounds are outside the supported limits")
+    variables = [Expression("variable", index=i) for i in range(state_count)]
+    candidates: list[Expression] = list(variables)
+    for variable in variables:
+        candidates.extend(
+            Expression(op, (variable,))
+            for op in ("sin", "cos", "tanh", "exp_neg_square")
+        )
+    for left_index, left in enumerate(variables):
+        for right in variables[left_index:]:
+            product = Expression("multiply", (left, right))
+            candidates.append(product)
+            candidates.extend(
+                Expression(op, (product,))
+                for op in ("sin", "tanh", "exp_neg_square")
+            )
+    unique = {
+        item.canonical(): item for item in candidates
+        if item.depth <= max_depth and item.node_count <= max_nodes
+    }
+    return tuple(unique[key] for key in sorted(unique))
+
+
+@dataclass(frozen=True, slots=True)
+class TreeFit:
+    feature: Expression
+    fitted_expression: Expression
+    intercept: float
+    scale: float
+    training_rmse: float
+    evaluations: int
+
+
+def fit_expression_constants(
+    feature: Expression,
+    states: NDArray[np.float64],
+    target: NDArray[np.float64],
+    *,
+    max_evaluations: int = 256,
+    bound: float = 100.0,
+) -> TreeFit:
+    """Fit intercept and scale by bounded deterministic coordinate search.
+
+    This is a small, reproducible optimizer, not a global-optimum guarantee.
+    The supplied target is assumed to be training data; callers must reserve
+    validation/test observations for model selection and final assessment.
+    """
+    if target.ndim != 1 or target.shape[0] != states.shape[0] or not np.isfinite(target).all():
+        raise ValueError("target must be a finite vector aligned with states")
+    if not 4 <= max_evaluations <= 4096 or not isfinite(bound) or bound <= 0:
+        raise ValueError("invalid constant-optimization budget or bound")
+    values = evaluate_expression(feature, states)
+    if not np.isfinite(values).all():
+        raise FloatingPointError("feature values are non-finite")
+
+    # Least-squares initialization for the two affine constants.
+    design = np.column_stack((np.ones(values.size), values))
+    initial = np.linalg.lstsq(design, target, rcond=None)[0]
+    params = np.clip(initial, -bound, bound)
+    evaluations = 1
+
+    def loss(candidate: NDArray[np.float64]) -> float:
+        residual = target - (candidate[0] + candidate[1] * values)
+        return float(np.mean(np.square(residual)))
+
+    best_loss = loss(params)
+    step = max(1.0, float(np.max(np.abs(params))) * 0.25)
+    while evaluations + 4 <= max_evaluations and step > 1e-5:
+        improved = False
+        for coordinate in range(2):
+            for direction in (-1.0, 1.0):
+                proposal = params.copy()
+                proposal[coordinate] = np.clip(
+                    proposal[coordinate] + direction * step, -bound, bound
+                )
+                score = loss(proposal)
+                evaluations += 1
+                if score + 1e-15 < best_loss:
+                    params, best_loss = proposal, score
+                    improved = True
+        if not improved:
+            step *= 0.5
+
+    intercept, scale = (float(params[0]), float(params[1]))
+    fitted = Expression(
+        "add",
+        (
+            Expression("constant", value=intercept),
+            Expression(
+                "multiply",
+                (Expression("constant", value=scale), feature),
+            ),
+        ),
+    )
+    return TreeFit(
+        feature=feature,
+        fitted_expression=fitted,
+        intercept=intercept,
+        scale=scale,
+        training_rmse=float(np.sqrt(best_loss)),
+        evaluations=evaluations,
+    )
+
+
+def search_expression_trees(
+    states: NDArray[np.float64],
+    target: NDArray[np.float64],
+    *,
+    max_depth: int = 2,
+    max_nodes: int = 4,
+    max_candidates: int = 64,
+    max_evaluations_per_candidate: int = 128,
+) -> tuple[TreeFit, ...]:
+    """Generate and fit a bounded set of symbolic candidate trees."""
+    if not 1 <= max_candidates <= 256:
+        raise ValueError("max_candidates must be from 1 through 256")
+    trees = generate_expression_trees(
+        states.shape[1], max_depth=max_depth, max_nodes=max_nodes
+    )[:max_candidates]
+    fits = [
+        fit_expression_constants(
+            tree, states, target, max_evaluations=max_evaluations_per_candidate
+        )
+        for tree in trees
+    ]
+    return tuple(sorted(fits, key=lambda fit: (fit.training_rmse, fit.feature.canonical())))
