@@ -419,3 +419,43 @@ def test_generated_expression_ensemble_rejects_unbounded_requests():
 
     with pytest.raises(ValueError, match="environments"):
         run_generated_expression_ensemble(environments=13)
+
+
+def test_expression_hypothesis_competition_selects_only_on_validation():
+    from aurora.autonomous_lab import run_expression_hypothesis_competition
+
+    report = run_expression_hypothesis_competition(
+        "evolved_generated",
+        seed=1301,
+        configurations=((1, 12), (2, 20)),
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        bootstrap_repetitions=50,
+    )
+    assert len(report.trials) == 2
+    assert report.selected_hypothesis_id in {trial.hypothesis_id for trial in report.trials}
+    winner = next(
+        trial for trial in report.trials
+        if trial.hypothesis_id == report.selected_hypothesis_id
+    )
+    assert winner.selected_by_validation
+    assert winner.validation_rank == 1
+    assert winner.validation_rollout_rmse == min(
+        trial.validation_rollout_rmse for trial in report.trials
+    )
+    assert report.selected_validation_rollout_rmse == winner.validation_rollout_rmse
+    assert report.selected_held_out_test_rollout_rmse == winner.held_out_test_rollout_rmse
+    assert all(trial.held_out_test_rollout_rmse >= 0 for trial in report.trials)
+    assert "excluded from ranking" in report.test_split_policy
+    assert sum(trial.selected_by_validation for trial in report.trials) == 1
+
+
+def test_expression_hypothesis_competition_rejects_duplicate_or_invalid_configs():
+    from aurora.autonomous_lab import run_expression_hypothesis_competition
+
+    with pytest.raises(ValueError, match="unique"):
+        run_expression_hypothesis_competition(configurations=((1, 16), (1, 16)))
+    with pytest.raises(ValueError, match="2 through 8"):
+        run_expression_hypothesis_competition(configurations=((1, 16),))
