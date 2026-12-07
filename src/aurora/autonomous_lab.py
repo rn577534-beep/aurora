@@ -1370,6 +1370,201 @@ def analyze_model_failures(
 
 
 @dataclass(frozen=True)
+class FailureDrivenEvolutionReport:
+    """A failure-guided child model with validation selection and a separate audit."""
+
+    parent_model_id: str
+    child_model_id: str
+    target_environment: str
+    target_seed: int
+    failure_analysis: ModelFailureAnalysisReport
+    targeted_state: str
+    mutation_reason: str
+    proposed_features: tuple[str, ...]
+    baseline_audit_rmse: float
+    evolved_audit_rmse: float
+    audit_improved: bool
+    child_discovery: AutonomousTreeDiscoveryReport
+    selection_policy: str
+    limitations: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        result = asdict(self)
+        result["child_discovery"] = self.child_discovery.to_dict()
+        return result
+
+
+def run_failure_driven_evolution(
+    source_report: AutonomousTreeDiscoveryReport,
+    target_environment: str = "evolved_generated",
+    *,
+    target_seed: int,
+    probe_trajectories: int = 24,
+    counterexamples: int = 5,
+    max_terms_per_equation: int = 4,
+    max_candidates: int = 96,
+    training_trajectories: int = 10,
+    validation_trajectories: int = 4,
+    test_trajectories: int = 4,
+    bootstrap_repetitions: int = 50,
+) -> FailureDrivenEvolutionReport:
+    """Generate targeted symbolic mutations from failures, then validate a child.
+
+    Failure probes nominate the state equation and mutation targets. Mutated
+    features are injected into the bounded allowlisted grammar. The child is
+    refit on fresh training trajectories, selected on fresh validation data,
+    and scored on its own untouched test split. A further independently seeded
+    audit compares frozen parent and child models on identical trajectories.
+    """
+    if not isinstance(target_seed, int) or isinstance(target_seed, bool):
+        raise ValueError("target_seed must be an integer")
+    if (
+        not isinstance(max_terms_per_equation, int) or isinstance(max_terms_per_equation, bool)
+        or not 1 <= max_terms_per_equation <= 8
+    ):
+        raise ValueError("max_terms_per_equation must be from 1 through 8")
+    if (
+        not isinstance(max_candidates, int) or isinstance(max_candidates, bool)
+        or not 1 <= max_candidates <= 256
+    ):
+        raise ValueError("max_candidates must be from 1 through 256")
+
+    failure = analyze_model_failures(
+        source_report,
+        target_environment,
+        target_seed=target_seed,
+        probe_trajectories=probe_trajectories,
+        counterexamples=counterexamples,
+    )
+    target = _system(target_environment, seed=target_seed)
+    state_error = dict(failure.per_state_rmse)
+    if failure.failed_rollouts:
+        targeted_state = failure.counterexamples[0].worst_state_name
+    else:
+        targeted_state = max(
+            target.state_names,
+            key=lambda name: (state_error.get(name, 0.0), name),
+        )
+    output_index = target.state_names.index(targeted_state)
+
+    import random
+    from aurora.discovery.expression_evolution import mutate_expression_tree
+
+    rng = random.Random(target_seed ^ 0x5F3759DF)
+    parent_features = source_report.selected_features[output_index]
+    proposals: dict[str, Expression] = {}
+    mutation_labels: list[str] = []
+    for feature_index, feature in enumerate(parent_features):
+        for attempt in range(4):
+            mutated = mutate_expression_tree(
+                feature,
+                len(target.state_names),
+                rng,
+                max_depth=3,
+                max_nodes=9,
+            )
+            if mutated != feature:
+                proposals.setdefault(mutated.canonical(), mutated)
+                mutation_labels.append(
+                    f"{targeted_state}:{feature.canonical()} -> {mutated.canonical()}"
+                )
+    if not proposals:
+        # A deterministic interaction proposal is a fallback when local AST
+        # mutation cannot change any selected feature within the depth budget.
+        for left in range(len(target.state_names)):
+            for right in range(left, len(target.state_names)):
+                product = Expression(
+                    "multiply",
+                    (Expression("variable", index=left), Expression("variable", index=right)),
+                )
+                proposals.setdefault(product.canonical(), product)
+                mutation_labels.append(
+                    f"{targeted_state}:fallback_interaction:{product.canonical()}"
+                )
+                if len(proposals) >= 4:
+                    break
+            if len(proposals) >= 4:
+                break
+    priority = tuple(proposals[key] for key in sorted(proposals))
+    per_equation = tuple(
+        priority if index == output_index else ()
+        for index in range(len(target.state_names))
+    )
+
+    child = run_expression_tree_virtual_discovery(
+        target_environment,
+        seed=target_seed,
+        duration=source_report.integration_step * source_report.integration_steps,
+        dt=source_report.integration_step,
+        training_trajectories=training_trajectories,
+        validation_trajectories=validation_trajectories,
+        test_trajectories=test_trajectories,
+        max_terms_per_equation=max_terms_per_equation,
+        max_candidates=max_candidates,
+        bootstrap_repetitions=bootstrap_repetitions,
+        priority_features_by_equation=per_equation,
+    )
+
+    # The final parent/child comparison uses an audit seed distinct from both
+    # failure probes and child train/validation/test splits.
+    audit_seed = target_seed + 1_000_003
+    baseline_audit = analyze_model_failures(
+        source_report,
+        target_environment,
+        target_seed=audit_seed,
+        probe_trajectories=max(2, min(32, probe_trajectories)),
+        counterexamples=1,
+    )
+    child_audit = analyze_model_failures(
+        child,
+        target_environment,
+        target_seed=audit_seed,
+        probe_trajectories=max(2, min(32, probe_trajectories)),
+        counterexamples=1,
+    )
+    baseline_score = baseline_audit.aggregate_rollout_rmse
+    child_score = child_audit.aggregate_rollout_rmse
+    improved = bool(
+        np.isfinite(child_score)
+        and (
+            not np.isfinite(baseline_score)
+            or child_score < baseline_score - 1e-12
+        )
+    )
+    return FailureDrivenEvolutionReport(
+        parent_model_id=f"{source_report.environment}:seed-{source_report.seed}",
+        child_model_id=f"{child.environment}:seed-{child.seed}:failure-guided",
+        target_environment=child.environment,
+        target_seed=target_seed,
+        failure_analysis=failure,
+        targeted_state=targeted_state,
+        mutation_reason=(
+            f"Prioritize the equation for {targeted_state}, the state with the "
+            "largest observed failure error; inject bounded AST mutations of "
+            "its parent features into the candidate grammar."
+        ),
+        proposed_features=tuple(item.canonical() for item in priority),
+        baseline_audit_rmse=baseline_score,
+        evolved_audit_rmse=child_score,
+        audit_improved=improved,
+        child_discovery=child,
+        selection_policy=(
+            "Child coefficients fit on fresh training trajectories; basis size is "
+            "selected only by fresh validation rollout RMSE; child test split is "
+            "untouched; parent-versus-child audit uses a separate shared seed and "
+            "does not select or refit either model."
+        ),
+        limitations=(
+            "Mutations are bounded allowlisted AST changes, not unrestricted equation invention.",
+            "The virtual simulator provides oracle trajectories; success is synthetic recovery, not a natural law.",
+            "The failure profile guides which equation receives priority but does not prove a causal mechanism.",
+            "An audit improvement is conditional on this finite seeded probe distribution and does not guarantee generalization.",
+            "If audit_improved is false, the child remains a recorded candidate and must not replace the parent automatically.",
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class GeneratedExpressionEnsembleReport:
     """Replicated expression-tree recovery across independently generated ODEs."""
 
