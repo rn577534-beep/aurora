@@ -726,8 +726,9 @@ Limitations: only declared metadata can be enforced. Hidden duplicate
 subjects, undocumented specimen reuse, inaccurate source IDs, and missing
 lineage remain undetectable. A group-disjoint split is a leakage-control
 measure, not proof of independent experiments, representative sampling, or
-external validity. Keep the split report, seed, manifest hashes, and source
-documentation with each benchmark for reproducibility.
+external validity. Both split reports retain SHA-256 hashes for the exact source CSVs and manifests.
+Keep the split report, seed, and source documentation with each benchmark for
+reproducibility.
 
 
 Run the dataset-collection split directly against a directory of verified
