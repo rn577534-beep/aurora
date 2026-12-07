@@ -820,3 +820,45 @@ def test_iterative_hypothesis_refinement_enforces_round_and_schema_limits():
         run_iterative_hypothesis_refinement(source, refinement_seed=2121, rounds=4)
     with pytest.raises(ValueError, match="two-state"):
         run_iterative_hypothesis_refinement(source, refinement_seed=2121)
+
+
+def test_model_family_competition_is_deterministic_and_selects_on_validation_only():
+    from aurora.autonomous_lab import run_model_family_competition
+
+    kwargs = dict(
+        seed=2201,
+        duration=0.5,
+        training_trajectories=4,
+        validation_trajectories=2,
+        test_trajectories=2,
+        sparse_max_degree=2,
+        sparse_population_size=4,
+        sparse_evolution_generations=0,
+        tree_max_terms_per_equation=2,
+        tree_max_candidates=16,
+        bootstrap_repetitions=50,
+    )
+    first = run_model_family_competition(**kwargs)
+    repeated = run_model_family_competition(**kwargs)
+    assert first == repeated
+    assert {trial.family_id for trial in first.trials} == {
+        "sparse_feature_evolution", "expression_tree"
+    }
+    assert sum(trial.selected_by_validation for trial in first.trials) == 1
+    assert first.selected_family_id == next(
+        trial.family_id for trial in first.trials if trial.selected_by_validation
+    )
+    assert first.selected_validation_rollout_rmse == min(
+        trial.validation_rollout_rmse for trial in first.trials
+    )
+    assert all(trial.held_out_test_rollout_rmse >= 0 for trial in first.trials)
+    assert "excluded from selection" in first.shared_split_policy
+
+
+def test_model_family_competition_rejects_invalid_seed_and_propagates_solver_limits():
+    from aurora.autonomous_lab import run_model_family_competition
+
+    with pytest.raises(ValueError, match="seed"):
+        run_model_family_competition(seed=True)
+    with pytest.raises(ValueError, match="max_degree"):
+        run_model_family_competition(sparse_max_degree=4)
