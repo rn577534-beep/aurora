@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 import random
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -57,6 +58,8 @@ def _validate_fractions(
     values = (train_fraction, validation_fraction, test_fraction)
     if any(not isinstance(value, (int, float)) or isinstance(value, bool) for value in values):
         raise ValueError("split fractions must be numeric")
+    if any(not math.isfinite(value) for value in values):
+        raise ValueError("split fractions must be finite")
     if any(value <= 0 or value >= 1 for value in values):
         raise ValueError("each split fraction must be between 0 and 1")
     if abs(sum(values) - 1.0) > 1e-9:
@@ -166,6 +169,8 @@ def split_rows_by_provenance(
     for row_index in range(len(row_parents)):
         groups.setdefault(str(find_row(row_index)), []).append(row_index)
 
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer")
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     assigned = _assign_groups(groups, fractions, seed)
     group_assignment = {
@@ -209,6 +214,8 @@ def split_datasets_by_lineage(
     paths = [Path(path).expanduser().resolve(strict=True) for path in manifest_paths]
     if not paths:
         raise ValueError("at least one provenance manifest is required")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise ValueError("seed must be an integer")
     fractions = _validate_fractions(train_fraction, validation_fraction, test_fraction)
     records: dict[str, dict[str, object]] = {}
     dataset_hashes: dict[str, tuple[str, str]] = {}
