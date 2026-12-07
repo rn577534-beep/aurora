@@ -201,6 +201,15 @@ def _equations(
                 term_expr = sp.sin(symbols[state_names[term.indices[0]]])
             elif term.kind == "cos":
                 term_expr = sp.cos(symbols[state_names[term.indices[0]]])
+            elif term.kind == "tanh":
+                term_expr = sp.tanh(symbols[state_names[term.indices[0]]])
+            elif term.kind == "exp_neg_square":
+                term_expr = sp.exp(-symbols[state_names[term.indices[0]]] ** 2)
+            elif term.kind == "log1p_square":
+                term_expr = sp.log(1 + symbols[state_names[term.indices[0]]] ** 2)
+            elif term.kind == "rational_saturating":
+                value = symbols[state_names[term.indices[0]]]
+                term_expr = value / (1 + value**2)
             else:
                 raise ValueError(f"unsupported equation term: {term.kind}")
             expression += (
@@ -422,7 +431,8 @@ def run_autonomous_discovery(
         ),
         limitations=(
             "The virtual environment is generated from a predefined reference system; this is controlled recovery, not open-ended discovery of nature.",
-            "The allowlisted grammar includes polynomial interactions, sine, and cosine terms only; it does not search arbitrary mathematical expressions.",
+            "The allowlisted grammar includes polynomial interactions and a small set of bounded nonlinear transforms; it does not search arbitrary mathematical expressions, nested trees, or unrestricted symbolic programs.",
+            "Nonlinear transforms require dimensionless state inputs when SI metadata is supplied; dimensioned states are excluded from those transforms.",
             "Sparsity mutations are deterministic threshold variants, not an unconstrained evolutionary algorithm.",
             "Noise-aware training uses local polynomial derivatives on noisy sampled trajectories; latent-state uncertainty is not yet modeled.",
             "SI checks require caller-supplied state dimensions; inferred coefficient dimensions do not prove the model is physically correct.",
