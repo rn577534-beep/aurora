@@ -10,6 +10,7 @@ on:
       - "scripts/benchmark_airfoil_real_data.py"
       - "scripts/fetch_concrete_dataset.py"
       - "scripts/benchmark_concrete_real_data.py"
+      - "scripts/__init__.py"
       - ".github/workflows/real-data-benchmark.yml"
 
 permissions:
