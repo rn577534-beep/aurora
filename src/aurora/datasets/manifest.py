@@ -103,7 +103,19 @@ def _read_manifest(path: Path) -> dict[str, object]:
             or any(not isinstance(quantity, str) or not quantity.strip() for quantity in quantities)
         ):
             raise ValueError("manifest column_quantities must match column_names with non-empty names")
-    for key in ("phenomenon", "experimental_unit", "measurement_method"):
+    for key in ("phenomenon", "experimental_unit", "measurement_method", "collection_id", "study_id", "laboratory_id", "batch_id"):
+        if key in payload and (
+            not isinstance(payload[key], str) or not payload[key].strip()
+        ):
+            raise ValueError(f"manifest field {key!r} must be a non-empty string")
+    if "upstream_source_ids" in payload:
+        upstream_ids = payload["upstream_source_ids"]
+        if (
+            not isinstance(upstream_ids, list)
+            or any(not isinstance(item, str) or not item.strip() for item in upstream_ids)
+            or len(set(upstream_ids)) != len(upstream_ids)
+        ):
+            raise ValueError("manifest upstream_source_ids must be a unique list of non-empty strings")
         if key in payload and (
             not isinstance(payload[key], str) or not payload[key].strip()
         ):
