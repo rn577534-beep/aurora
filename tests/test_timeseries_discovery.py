@@ -80,3 +80,27 @@ def test_timeseries_discovery_rejects_manifest_header_mismatch(tmp_path):
     # Integrity verification must reject the altered manifest before parsing.
     with pytest.raises(ValueError, match="integrity verification failed"):
         run_timeseries_ode_discovery(manifest, data)
+
+
+def test_timeseries_discovery_filters_dimensionally_invalid_features(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["column_units"][2] = "m"
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    report = run_timeseries_ode_discovery(
+        manifest, data, seed=7, window=7, polynomial_degree=3,
+        max_candidates=32,
+    )
+    equation = report.equations[0]
+    assert "sin(x0)" not in equation.feature_expressions
+    assert equation.coefficient_dimensions
+    assert report.state_units == ("m",)
+
+
+def test_timeseries_discovery_rejects_unknown_units(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["column_units"][1] = "fortnight"
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="unsupported SI unit symbol"):
+        run_timeseries_ode_discovery(manifest, data)
