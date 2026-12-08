@@ -230,8 +230,11 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
         or discovery["candidate_feature_count"] < 1
         or type(discovery["split_seed"]) is not int
         or not isinstance(discovery["search_configuration"], dict)
-        or set(discovery["search_configuration"]) != {\n            "window", "polynomial_degree", "max_candidates", "max_depth", "max_nodes"\n        }
-        or any(type(value) is not int or value < 1\n               for value in discovery["search_configuration"].values())
+        or set(discovery["search_configuration"]) != {
+            "window", "polynomial_degree", "max_candidates", "max_depth", "max_nodes"
+        }
+        or any(type(value) is not int or value < 1
+               for value in discovery["search_configuration"].values())
         or type(discovery["joint_validation_score"]) not in (int, float)
         or not math.isfinite(discovery["joint_validation_score"])):
         raise ValueError("invalid frozen model discovery metadata")
