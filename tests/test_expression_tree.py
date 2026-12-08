@@ -219,3 +219,32 @@ def test_sparse_expression_basis_enforces_matrix_memory_budget():
             train, np.ones(10_000), validation, np.ones(10_000),
             max_candidates=128,
         )
+
+
+def test_coupled_expression_discovery_selects_shared_vector_field_support():
+    from aurora.discovery.expression_tree import discover_coupled_expression_basis
+
+    rng = np.random.default_rng(13)
+    train = rng.uniform(-1.0, 1.0, size=(240, 2))
+    validation = rng.uniform(-0.9, 0.9, size=(120, 2))
+    train_targets = np.column_stack((
+        -0.5 * train[:, 0] + 0.7 * train[:, 1],
+        0.3 * train[:, 0] - 0.2 * train[:, 1],
+    ))
+    validation_targets = np.column_stack((
+        -0.5 * validation[:, 0] + 0.7 * validation[:, 1],
+        0.3 * validation[:, 0] - 0.2 * validation[:, 1],
+    ))
+    length = Dimension.base("length")
+    target_dimension = length / Dimension.base("time")
+    fit = discover_coupled_expression_basis(
+        train, train_targets, validation, validation_targets,
+        state_dimensions=(length, length),
+        target_dimensions=(target_dimension, target_dimension),
+        max_terms=3, max_candidates=32,
+    )
+    assert len(fit.coefficients) == 2
+    assert fit.validation_rmse[0] < 1e-6
+    assert fit.validation_rmse[1] < 1e-6
+    assert fit.joint_validation_score < 1e-10
+    assert {feature.canonical() for feature in fit.features} >= {"x0", "x1"}
