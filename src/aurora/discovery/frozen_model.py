@@ -375,7 +375,12 @@ def evaluate_frozen_model_on_independent_data(
     from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
     from aurora.discovery.timeseries import _load_trajectory_table
     from aurora.units import get_unit, normalize_to_si
+    from aurora.datasets.manifest import verify_dataset_manifest
 
+    target_integrity = verify_dataset_manifest(target_manifest_path, target_csv_path)
+    target_manifest_sha256 = hashlib.sha256(
+        Path(target_manifest_path).read_bytes()
+    ).hexdigest()
     manifest, rows = _load_trajectory_table(target_manifest_path, target_csv_path)
     names = manifest["column_names"]
     roles = manifest["column_roles"]
@@ -444,6 +449,8 @@ def evaluate_frozen_model_on_independent_data(
         "model_fingerprint": model["fingerprint"],
         "source_dataset_id": model["source"]["dataset_id"],
         "target_dataset_id": audit.target_dataset_id,
+        "target_manifest_sha256": target_manifest_sha256,
+        "target_data_sha256": target_integrity.actual_sha256,
         "observations": int(target_states.shape[0]),
         "trajectories": len(groups),
         "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
