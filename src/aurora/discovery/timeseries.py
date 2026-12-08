@@ -11,7 +11,7 @@ import numpy as np
 
 from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.splitting import split_rows_by_provenance
-from aurora.constraints.units import parse_unit_dimension
+from aurora.units import get_unit, normalize_to_si
 from aurora.discovery.expression_tree import (
     ExpressionBasisFit, discover_expression_basis, evaluate_expression,
 )
@@ -141,13 +141,26 @@ def run_timeseries_ode_discovery(
     time_index = roles.index("time")
     time_column = names[time_index]
     time_quantity = quantities[time_index]
-    time_unit = manifest["column_units"][time_index]
+    declared_time_unit = manifest["column_units"][time_index]
+    time_dimension = get_unit(declared_time_unit).dimension
+    time_unit = "s"
     state_indices = [i for i, role in enumerate(roles) if role == "feature"]
     state_columns = tuple(names[i] for i in state_indices)
     state_quantities = tuple(quantities[i] for i in state_indices)
-    state_units = tuple(manifest["column_units"][i] for i in state_indices)
-    state_dimensions = tuple(parse_unit_dimension(unit) for unit in state_units)
-    time_dimension = parse_unit_dimension(time_unit)
+    declared_state_units = tuple(manifest["column_units"][i] for i in state_indices)
+    state_dimensions = tuple(get_unit(unit).dimension for unit in declared_state_units)
+    coherent_units = {
+        Dimension.dimensionless(): "1",
+        Dimension.base("length"): "m",
+        Dimension.base("time"): "s",
+        Dimension.base("mass"): "kg",
+        Dimension.base("current"): "A",
+        Dimension.base("length") / Dimension.base("time"): "m/s",
+        Dimension.dimensionless() / Dimension.base("time"): "Hz",
+    }
+    state_units = tuple(coherent_units.get(dimension, unit) for dimension, unit in zip(
+        state_dimensions, declared_state_units, strict=True
+    ))
     derivative_dimensions = tuple(dimension / time_dimension for dimension in state_dimensions)
     if len(set(state_quantities)) != len(state_quantities):
         raise ValueError("state quantities must be unique")
@@ -163,11 +176,18 @@ def run_timeseries_ode_discovery(
     intervals: list[float] = []
     for key, indices in groups.items():
         ordered = sorted(indices, key=lambda index: float(rows[index][time_column]))
-        times = np.asarray([float(rows[i][time_column]) for i in ordered], dtype=float)
-        states = np.asarray(
+        times = np.asarray(normalize_to_si(
+            np.asarray([float(rows[i][time_column]) for i in ordered], dtype=float),
+            unit=declared_time_unit,
+        ), dtype=float)
+        raw_states = np.asarray(
             [[float(rows[i][column]) for column in state_columns] for i in ordered],
             dtype=float,
         )
+        states = np.column_stack([
+            normalize_to_si(raw_states[:, column_index], unit=unit)
+            for column_index, unit in enumerate(declared_state_units)
+        ])
         if len(times) < window or not np.isfinite(times).all() or not np.isfinite(states).all():
             raise ValueError("each trajectory must have enough finite time/state samples")
         steps = np.diff(times)
@@ -353,7 +373,7 @@ def run_timeseries_ode_discovery(
             "Only the bounded expression grammar and optimizer in expression_tree.py are searched.",
             "Uniform sampling and a common time interval across trajectories are required.",
             "Group-disjoint splitting cannot prove independent data collection or laboratory replication.",
-            "Dimensional filtering covers the supported SI unit vocabulary; unsupported unit spellings are rejected.",
+            "Values are normalized to coherent SI units before fitting; only the explicit unit vocabulary in aurora.units is accepted.",
             "Uncertainty weights use conditional local-regression standard errors with a robust floor and clipping; they do not correct derivative bias or correlated errors.",
         ),
     )
