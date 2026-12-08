@@ -132,32 +132,22 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     _, model = _discovered_model(tmp_path)
     source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
     target_manifest, target_csv = _write_shifted_fixture(tmp_path, "shifted", 100)
-    audit = audit_frozen_model_dataset_independence(
+    result = evaluate_frozen_model_on_independent_data(
         model, source_manifest, source_csv, target_manifest, target_csv
     )
-    states = np.linspace(0.7, 1.8, 30).reshape(-1, 1)
-    observed = -0.4 * states
-    result = evaluate_frozen_model_on_independent_data(model, states, observed, audit)
     assert result["refitted"] is False
     assert result["target_dataset_id"] == "shifted-dataset"
     assert result["independent_holdout_verified"] is False
     assert result["independence_audit_status"] == "independence_not_established"
+    assert result["observations"] > 0
+    assert result["trajectories"] == 9
     assert np.isfinite(result["rmse_by_state"]).all()
 
 
 def test_frozen_model_external_evaluation_rejects_overlap(tmp_path):
-    from types import SimpleNamespace
-
     _, model = _discovered_model(tmp_path)
-    audit = SimpleNamespace(
-        source_dataset_id=model["source"]["dataset_id"],
-        target_dataset_id="overlapping-target",
-        status="dependent_or_overlapping",
-        reasons=("shared upstream source",),
-        warnings=(),
-        safe_for_independent_holdout=False,
-    )
+    manifest, data = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
     with pytest.raises(ValueError, match="blocking provenance"):
         evaluate_frozen_model_on_independent_data(
-            model, np.ones((3, 1)), -0.4 * np.ones((3, 1)), audit
+            model, manifest, data, manifest, data
         )
