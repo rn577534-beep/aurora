@@ -177,8 +177,11 @@ def test_compositional_features_evaluate_pairwise_state_products():
     states = np.array([[0.5, 2.0], [-1.0, 0.25]])
     terms = build_feature_library(2, 1)
     matrix = evaluate_features(states, terms)
-    positions = {term.kind: index for index, term in enumerate(terms) if term.kind == "sin_product"}
-    assert np.allclose(matrix[:, positions["sin_product"]], np.sin(states[:, 0] * states[:, 1]))
+    position = next(
+        index for index, term in enumerate(terms)
+        if term.kind == "sin_product" and term.indices == (0, 1)
+    )
+    assert np.allclose(matrix[:, position], np.sin(states[:, 0] * states[:, 1]))
 
 
 def test_si_constraints_admit_composite_transform_only_for_dimensionless_product():
