@@ -551,7 +551,7 @@ def evaluate_frozen_model_on_independent_data(
             "standard_deviation" if any(index is not None for index in uncertainty_indices) else None
         ),
         "measurement_standardized_rollout_rmse_by_state": measurement_standardized_rmse,
-        "measurement_95pct_coverage_by_state": measurement_coverage_95,
+        "rollout_residual_within_1_96_measurement_sigma_by_state": measurement_coverage_95,
         "model_uncertainty_estimated": False,
         "independence_audit_status": audit.status,
         "independent_holdout_verified": bool(audit.safe_for_independent_holdout),
