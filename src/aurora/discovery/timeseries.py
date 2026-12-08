@@ -395,7 +395,7 @@ def run_timeseries_ode_discovery(
         candidate_feature_count=selected.candidate_count,
         derivative_method=f"local polynomial least squares at actual timestamps (window={window}, degree={polynomial_degree})",
         equations=tuple(results),
-        selection_rule="fit all state equations on a shared dimensionally valid feature support with output-specific clipped inverse-variance weights; select the shared support by normalized joint validation error; evaluate test trajectories once",
+        selection_rule="fit all state equations on a shared dimensionally valid feature support using training trajectories and output-specific clipped inverse-variance weights; select the shared support by normalized joint validation error on validation trajectories; evaluate test trajectories once",
         limitations=(
             "Held-out rollout uses only each test trajectory's initial state as input; later samples are evaluation targets.",
             "RK4 rollout error is sensitive to sampling interval, derivative noise, and accumulated model error.",
