@@ -551,6 +551,7 @@ class CoupledExpressionBasisFit:
     joint_validation_score: float
     candidate_count: int
     feature_dimensions: tuple[Dimension, ...]
+    coefficient_dimensions: tuple[tuple[Dimension, ...], ...]
 
 
 def discover_coupled_expression_basis(
@@ -746,4 +747,11 @@ def discover_coupled_expression_basis(
         joint_validation_score=joint_score,
         candidate_count=len(valid),
         feature_dimensions=tuple(dimensions[valid[index].canonical()] for index in support),
+        coefficient_dimensions=tuple(
+            tuple(
+                target_dimensions[output_index] / dimensions[valid[index].canonical()]
+                for index in support
+            )
+            for output_index in range(train_targets.shape[1])
+        ),
     )
