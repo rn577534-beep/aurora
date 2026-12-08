@@ -163,3 +163,35 @@ def test_frozen_model_external_evaluation_rejects_overlap(tmp_path):
         evaluate_frozen_model_on_independent_data(
             model, manifest, data, manifest, data
         )
+
+
+def test_frozen_model_external_evaluation_rejects_invalid_measurement_sigma(tmp_path):
+    _, model = _discovered_model(tmp_path)
+    manifest_path, csv_path = _write_shifted_fixture(tmp_path, "shifted", 100)
+    rows = list(csv.DictReader(csv_path.open(encoding="utf-8")))
+    rows[0]["state_sigma"] = "0"
+    with csv_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["csv_sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    with pytest.raises(ValueError, match="finite and positive"):
+        evaluate_frozen_model_on_independent_data(
+            model, source_manifest, source_csv, manifest_path, csv_path
+        )
+
+
+def test_frozen_model_external_evaluation_rejects_uncertainty_unit_mismatch(tmp_path):
+    _, model = _discovered_model(tmp_path)
+    manifest_path, csv_path = _write_shifted_fixture(tmp_path, "shifted", 100)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["column_units"][3] = "s"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    with pytest.raises(ValueError, match="uncertainty units"):
+        evaluate_frozen_model_on_independent_data(
+            model, source_manifest, source_csv, manifest_path, csv_path
+        )
