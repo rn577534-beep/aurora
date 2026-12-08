@@ -533,6 +533,16 @@ def evaluate_frozen_model_on_independent_data(
                 measurement_coverage_95[state["quantity"]] = float(
                     np.mean(np.abs(standardized) <= 1.96)
                 )
+    derivative_scales = np.maximum(
+        np.std(observed_derivatives, axis=0), np.finfo(float).eps
+    )
+    state_scales = np.maximum(np.std(target_states, axis=0), np.finfo(float).eps)
+    normalized_derivative_rmse = (
+        np.sqrt(np.mean(np.square(residual), axis=0)) / derivative_scales
+    )
+    normalized_rollout_rmse = (
+        np.sqrt(np.mean(np.square(rollout_residual), axis=0)) / state_scales
+    )
     return {
         "model_fingerprint": model["fingerprint"],
         "source_dataset_id": model["source"]["dataset_id"],
@@ -545,6 +555,9 @@ def evaluate_frozen_model_on_independent_data(
         "trajectories": len(groups),
         "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
         "mae_by_state": np.mean(np.abs(residual), axis=0).tolist(),
+        "normalized_derivative_rmse_by_state": normalized_derivative_rmse.tolist(),
+        "rollout_rmse_by_state": np.sqrt(np.mean(np.square(rollout_residual), axis=0)).tolist(),
+        "normalized_rollout_rmse_by_state": normalized_rollout_rmse.tolist(),
         "rollout_rmse": float(np.sqrt(np.mean(np.square(rollout_residual)))),
         "rollout_mae": float(np.mean(np.abs(rollout_residual))),
         "measurement_uncertainty_kind": (
