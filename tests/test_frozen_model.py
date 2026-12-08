@@ -13,7 +13,7 @@ from aurora.discovery.frozen_model import (
     validate_frozen_model,
     write_frozen_model,
 )
-from aurora.discovery.timeseries import run_timeseries_ode_discovery
+from aurora.discovery.timeseries import run_timeseries_ode_discovery\nfrom aurora.discovery.frozen_model import (\n    audit_frozen_model_dataset_independence,\n    evaluate_frozen_model_on_independent_data,\n)
 
 
 def _discovered_model(tmp_path):
@@ -87,3 +87,73 @@ def test_frozen_model_replay_rejects_wrong_state_schema(tmp_path):
     _, model = _discovered_model(tmp_path)
     with pytest.raises(ValueError, match="schema"):
         evaluate_frozen_model(model, np.ones((4, 2)))
+
+
+
+def _write_shifted_fixture(tmp_path, name, trajectory_offset):
+    path = tmp_path / f"{name}.csv"
+    rows = []
+    for trajectory in range(9):
+        initial = 0.5 + 0.1 * (trajectory + trajectory_offset)
+        for time in np.linspace(0.0, 2.0, 21):
+            rows.append({
+                "trajectory": f"traj-{trajectory + trajectory_offset}",
+                "time": f"{time:.12g}",
+                "state": f"{initial * np.exp(-0.4 * time):.16g}",
+            })
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer.writeheader()
+        writer.writerows(rows)
+    manifest = {
+        "dataset_id": f"{name}-dataset",
+        "title": f"{name} synthetic software fixture",
+        "license": "CC0-1.0",
+        "retrieved_at_utc": "2026-12-08T00:00:00Z",
+        "csv_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "row_count": len(rows),
+        "column_names": ["trajectory", "time", "state"],
+        "column_units": ["1", "s", "1"],
+        "column_roles": ["group", "time", "feature"],
+        "column_quantities": ["trajectory_id", "time", "dimensionless_state"],
+        "phenomenon": "synthetic software fixture",
+        "experimental_unit": "synthetic trajectory",
+    }
+    manifest_path = tmp_path / f"{name}.provenance.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path, path
+
+
+def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
+    _, model = _discovered_model(tmp_path)
+    source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    target_manifest, target_csv = _write_shifted_fixture(tmp_path, "shifted", 10)
+    audit = audit_frozen_model_dataset_independence(
+        model, source_manifest, source_csv, target_manifest, target_csv
+    )
+    states = np.linspace(0.7, 1.8, 30).reshape(-1, 1)
+    observed = -0.4 * states
+    result = evaluate_frozen_model_on_independent_data(model, states, observed, audit)
+    assert result["refitted"] is False
+    assert result["target_dataset_id"] == "shifted-dataset"
+    assert result["independent_holdout_verified"] is False
+    assert result["independence_audit_status"] == "no_declared_overlap_detected"
+    assert np.isfinite(result["rmse_by_state"]).all()
+
+
+def test_frozen_model_external_evaluation_rejects_overlap(tmp_path):
+    from types import SimpleNamespace
+
+    _, model = _discovered_model(tmp_path)
+    audit = SimpleNamespace(
+        source_dataset_id=model["source"]["dataset_id"],
+        target_dataset_id="overlapping-target",
+        status="dependent_or_overlapping",
+        reasons=("shared upstream source",),
+        warnings=(),
+        safe_for_independent_holdout=False,
+    )
+    with pytest.raises(ValueError, match="blocking provenance"):
+        evaluate_frozen_model_on_independent_data(
+            model, np.ones((3, 1)), -0.4 * np.ones((3, 1)), audit
+        )
