@@ -867,6 +867,7 @@ def evaluate_model_transfer(
     *,
     target_seed: int,
     trajectories: int = 6,
+    target_system: VirtualSystem | None = None,
 ) -> TransferEvaluation:
     """Evaluate a discovered equation in a separately generated environment.
 
@@ -1258,7 +1259,9 @@ def analyze_model_failures(
         or not 1 <= counterexamples <= min(16, probe_trajectories)
     ):
         raise ValueError("counterexamples must be from 1 through min(16, probe_trajectories)")
-    target = _system(target_environment, seed=target_seed)
+    target = target_system or _system(target_environment, seed=target_seed)
+    if not isinstance(target, VirtualSystem):
+        raise TypeError("target_system must be a VirtualSystem")
     if target.state_names != source_report.state_names:
         raise ValueError("source and target environments must have identical state schemas")
     if (
@@ -2064,8 +2067,6 @@ def audit_discovered_model_constraints(
         or not np.isfinite(invariant_tolerance) or not 0 < invariant_tolerance <= 1
     ):
         raise ValueError("audit tolerances must be finite and in (0, 1]")
-    if len(report.state_names) != len(report.selected_coefficients):
-        raise ValueError("report state and coefficient dimensions do not match")
     if not report.selected_term_specs:
         raise ValueError("report does not contain selected term specifications")
     terms = tuple(FeatureTerm(kind, tuple(indices)) for kind, indices in report.selected_term_specs)
