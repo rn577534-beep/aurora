@@ -356,3 +356,21 @@ The `aurora.discovery.noisy_data.estimate_derivatives_with_uncertainty` helper e
 The uncertainty is computed from the local residual variance and the derivative-coefficient covariance of the least-squares design. At least one residual degree of freedom is required. It is conditional on the selected window, polynomial degree, uniform sampling interval, and independent homoscedastic measurement errors. It does not account for smoothing bias, hyperparameter selection, correlated noise, irregular sampling, hidden states, or uncertainty in the physical measurement process. Treat it as a diagnostic estimate, not a calibrated confidence interval.
 
 This is a derivative-estimation primitive; it is not yet an end-to-end real-data ODE discovery workflow. Real time-series discovery still requires explicit time/state/group metadata, group-disjoint trajectory splits, unit checks, validation-only model selection, and final held-out trajectory rollout evaluation.
+
+
+### Provenance-aware time-series ODE discovery adapter
+
+The `aurora.discovery.run_timeseries_ode_discovery` API and `scripts/run_timeseries_ode_discovery.py` CLI provide a first end-to-end adapter for measured trajectory tables. A valid manifest must declare one `time` column, one or more `feature` state columns, and at least one `group` column identifying complete trajectories. State quantities must be unique. The adapter verifies the manifest and CSV hashes, sorts samples within each trajectory, requires strictly increasing and uniformly spaced time, and creates train/validation/test partitions using the existing provenance-aware group splitter.
+
+Each trajectory is differentiated independently with the local-polynomial estimator and its conditional derivative standard errors. Bounded symbolic expression candidates are fit using training trajectories, selected using validation derivative RMSE, and evaluated once on held-out test derivative targets. The report includes data and split hashes, group counts, selected equations, derivative errors, and mean test derivative standard errors.
+
+Example:
+
+```bash
+python scripts/run_timeseries_ode_discovery.py \
+  --manifest data/experiment.provenance.json \
+  --csv data/experiment.csv \
+  --output artifacts/time-series-discovery.json
+```
+
+The current adapter is intentionally a derivative-space baseline, not yet a complete dynamical-system validation. It does not integrate the discovered vector field and compare complete held-out trajectories, does not yet enforce SI dimensional consistency, and does not weight fitting by derivative uncertainty. The derivative standard errors are reported as diagnostics only. Group-disjoint partitions cannot establish independent laboratory replication. A synthetic fixture in `tests/test_timeseries_discovery.py` tests software behavior only and is not scientific evidence.
