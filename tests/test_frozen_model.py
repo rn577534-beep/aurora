@@ -138,7 +138,7 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     assert result["refitted"] is False
     assert result["target_dataset_id"] == "shifted-dataset"
     assert result["independent_holdout_verified"] is False
-    assert result["independence_audit_status"] == "no_declared_overlap_detected"
+    assert result["independence_audit_status"] == "independence_not_established"
     assert np.isfinite(result["rmse_by_state"]).all()
 
 
