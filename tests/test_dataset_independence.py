@@ -112,3 +112,44 @@ def test_complete_declared_metadata_still_does_not_prove_independence(tmp_path):
     assert report.status == "no_declared_overlap_detected"
     assert report.warnings == ()
     assert report.safe_for_independent_holdout is False
+
+
+def test_vector_field_independence_audit_supports_multiple_states_and_si_units(tmp_path):
+    def write(dataset_id, unit, position_values, trajectory):
+        csv_path = tmp_path / f"{dataset_id}.csv"
+        csv_path.write_text(
+            "trajectory,time,position\\n"
+            + "".join(
+                f"{trajectory},{time},{value}\\n"
+                for time, value in position_values
+            ),
+            encoding="utf-8",
+        )
+        manifest = {
+            "dataset_id": dataset_id,
+            "title": dataset_id,
+            "license": "CC0-1.0",
+            "retrieved_at_utc": "2026-12-08T00:00:00Z",
+            "csv_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+            "row_count": len(position_values),
+            "column_names": ["trajectory", "time", "position"],
+            "column_units": ["1", "s", unit],
+            "column_roles": ["group", "time", "feature"],
+            "column_quantities": ["trajectory_id", "time", "position"],
+            "phenomenon": "one-dimensional motion",
+            "experimental_unit": "trajectory",
+            "collection_id": dataset_id,
+            "study_id": dataset_id,
+            "laboratory_id": dataset_id,
+            "upstream_source_ids": [dataset_id],
+        }
+        manifest_path = tmp_path / f"{dataset_id}.provenance.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        return manifest_path, csv_path
+
+    source = write("vector-source", "m", [(0, 1), (1, 2)], "source-run")
+    target = write("vector-target", "cm", [(0, 100), (1, 200)], "target-run")
+    report = audit_dataset_independence(*source, *target)
+    assert report.overlapping_row_count == 2
+    assert report.status == "dependent_or_overlapping"
+    assert report.compared_semantic_quantities == ("position",)
