@@ -64,6 +64,8 @@ def test_frozen_model_round_trip_and_replay_without_refitting(tmp_path):
     assert loaded["fingerprint"] == fingerprint
     np.testing.assert_allclose(evaluate_frozen_model(loaded, states), expected)
     assert loaded["source"]["data_sha256"] == report.data_sha256
+    assert loaded["discovery"]["split_seed"] == report.split_seed
+    assert loaded["discovery"]["search_configuration"]["window"] == 7
 
 
 def test_frozen_model_rejects_tampering(tmp_path):
