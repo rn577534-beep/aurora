@@ -1,8 +1,4 @@
-"""Provenance-aware symbolic vector-field discovery from sampled trajectories.
-
-This first real-data adapter performs derivative-space discovery. It does not
-claim trajectory-rollout validation; that remains a separate next milestone.
-"""
+"""Provenance-aware, dimension-filtered symbolic vector-field discovery."""
 from __future__ import annotations
 
 import csv
@@ -15,7 +11,6 @@ import numpy as np
 
 from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.splitting import split_rows_by_provenance
-from aurora.constraints.dimensions import Dimension
 from aurora.constraints.units import parse_unit_dimension
 from aurora.discovery.expression_tree import (
     ExpressionBasisFit, discover_expression_basis, evaluate_expression,
@@ -251,10 +246,6 @@ def run_timeseries_ode_discovery(
             target_dimension=derivative_dimensions[state_index],
             train_weights=train_weights,
             validation_weights=validation_weights,
-        )
-        validation_prediction = sum(
-            coefficient * evaluate_expression(feature, validation_states)
-            for feature, coefficient in zip(selected.features, selected.coefficients, strict=True)
         )
         test_prediction = sum(
             coefficient * evaluate_expression(feature, test_states)
