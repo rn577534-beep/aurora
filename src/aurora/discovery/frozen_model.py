@@ -448,8 +448,26 @@ def evaluate_frozen_model_on_independent_data(
     predicted_derivatives = evaluate_frozen_model(model, target_states)
     residual = predicted_derivatives - observed_derivatives
 
+    compiled_equations = [
+        tuple(
+            (_decode_expression(feature), float(coefficient))
+            for feature, coefficient in zip(
+                equation["features"], equation["coefficients"], strict=True
+            )
+        )
+        for equation in model["equations"]
+    ]
+
     def vector_field(state: np.ndarray) -> np.ndarray:
-        return evaluate_frozen_model(model, state.reshape(1, -1))[0]
+        matrix = state.reshape(1, -1)
+        result = np.asarray([
+            sum(coefficient * evaluate_expression(tree, matrix)[0]
+                for tree, coefficient in equation)
+            for equation in compiled_equations
+        ], dtype=float)
+        if not np.isfinite(result).all():
+            raise FloatingPointError("frozen model external vector field became non-finite")
+        return result
 
     rollout_errors = []
     for times, observed_states in rollout_trajectories:
