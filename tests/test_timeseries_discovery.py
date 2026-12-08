@@ -1,0 +1,70 @@
+import csv
+import hashlib
+import json
+
+import numpy as np
+import pytest
+
+from aurora.discovery.timeseries import run_timeseries_ode_discovery
+
+
+def _write_fixture(tmp_path):
+    path = tmp_path / "decay.csv"
+    rows = []
+    for trajectory in range(9):
+        initial = 0.5 + 0.1 * trajectory
+        for index, time in enumerate(np.linspace(0.0, 2.0, 21)):
+            rows.append({
+                "trajectory": f"traj-{trajectory}",
+                "time": f"{time:.12g}",
+                "state": f"{initial * np.exp(-0.4 * time):.16g}",
+            })
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer.writeheader()
+        writer.writerows(rows)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    manifest = {
+        "dataset_id": "synthetic-time-series-software-fixture",
+        "title": "Synthetic exponential-decay software fixture",
+        "license": "CC0-1.0",
+        "retrieved_at_utc": "2026-12-08T00:00:00Z",
+        "csv_sha256": digest,
+        "row_count": len(rows),
+        "column_names": ["trajectory", "time", "state"],
+        "column_units": ["1", "s", "1"],
+        "column_roles": ["group", "time", "feature"],
+        "column_quantities": ["trajectory_id", "time", "dimensionless_state"],
+        "phenomenon": "synthetic software fixture",
+        "experimental_unit": "synthetic trajectory",
+    }
+    manifest_path = tmp_path / "decay.provenance.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest_path, path
+
+
+def test_timeseries_discovery_uses_group_disjoint_trajectories(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    report = run_timeseries_ode_discovery(
+        manifest, data, seed=7, window=7, polynomial_degree=3,
+        max_candidates=32,
+    )
+    assert report.train_trajectories + report.validation_trajectories + report.test_trajectories == 9
+    assert min(report.train_trajectories, report.validation_trajectories, report.test_trajectories) >= 1
+    assert report.time_quantity == "time"
+    assert report.sample_interval == pytest.approx(0.1)
+    assert len(report.equations) == 1
+    equation = report.equations[0]
+    assert np.isfinite([equation.validation_rmse, equation.test_rmse,
+                        equation.test_mae, equation.mean_test_derivative_se]).all()
+    assert "training trajectories" in report.selection_rule
+    assert any("not integrated" in limitation for limitation in report.limitations)
+
+
+def test_timeseries_discovery_rejects_missing_trajectory_groups(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["column_roles"][0] = "identifier"
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match="trajectory group"):
+        run_timeseries_ode_discovery(manifest, data)
