@@ -57,7 +57,7 @@ def test_timeseries_discovery_uses_group_disjoint_trajectories(tmp_path):
     assert report.test_rollout_trajectories == report.test_trajectories
     assert np.isfinite([report.test_rollout_rmse, report.test_rollout_mae]).all()
     equation = report.equations[0]
-    assert np.isfinite([equation.validation_rmse, equation.test_rmse,
+    assert np.isfinite([equation.validation_weighted_rmse, equation.test_rmse,
                         equation.test_mae, equation.mean_test_derivative_se]).all()
     assert "training trajectories" in report.selection_rule
     assert any("initial state as input" in limitation for limitation in report.limitations)
@@ -102,7 +102,7 @@ def test_timeseries_discovery_rejects_unknown_units(tmp_path):
     payload = json.loads(manifest.read_text())
     payload["column_units"][1] = "fortnight"
     manifest.write_text(json.dumps(payload), encoding="utf-8")
-    with pytest.raises(ValueError, match="unsupported SI unit symbol"):
+    with pytest.raises(ValueError, match="unsupported unit"):
         run_timeseries_ode_discovery(manifest, data)
 
 
