@@ -16,6 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from aurora.datasets.compatibility import _UNIT_SCALE, compare_dataset_compatibility
 from aurora.datasets.manifest import verify_dataset_manifest
+from aurora.units import get_unit
 
 
 @dataclass(frozen=True)
@@ -122,10 +123,14 @@ def _canonical_value(value: str, unit: str) -> str | None:
         number = Decimal(value)
     except InvalidOperation:
         return value
-    unit_info = _UNIT_SCALE.get(unit)
-    if unit_info is None:
-        return format(number.normalize(), "f")
-    return format((number * Decimal(str(unit_info[1]))).normalize(), "f")
+    try:
+        scale_to_si = get_unit(unit).scale_to_si
+    except ValueError:
+        unit_info = _UNIT_SCALE.get(unit)
+        if unit_info is None:
+            return format(number.normalize(), "f")
+        scale_to_si = unit_info[1]
+    return format((number * Decimal(str(scale_to_si))).normalize(), "f")
 
 
 def _row_fingerprints(
@@ -217,8 +222,18 @@ def audit_dataset_independence(
             source_unit, target_unit = left_states[quantity], right_states[quantity]
             if source_unit == target_unit:
                 continue
-            source_scale, target_scale = _UNIT_SCALE.get(source_unit), _UNIT_SCALE.get(target_unit)
-            if source_scale is None or target_scale is None or source_scale[0] != target_scale[0]:
+            try:
+                source_dimension = get_unit(source_unit).dimension
+                target_dimension = get_unit(target_unit).dimension
+                compatible_units = source_dimension == target_dimension
+            except ValueError:
+                source_scale = _UNIT_SCALE.get(source_unit)
+                target_scale = _UNIT_SCALE.get(target_unit)
+                compatible_units = (
+                    source_scale is not None and target_scale is not None
+                    and source_scale[0] == target_scale[0]
+                )
+            if not compatible_units:
                 raise ValueError(f"time-series state units are not safely comparable for {quantity!r}")
     else:
         compatibility = compare_dataset_compatibility(source_manifest, target_manifest)
