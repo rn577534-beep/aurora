@@ -104,3 +104,19 @@ def test_timeseries_discovery_rejects_unknown_units(tmp_path):
     manifest.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="unsupported SI unit symbol"):
         run_timeseries_ode_discovery(manifest, data)
+
+
+def test_timeseries_discovery_normalizes_declared_units_to_si(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["column_units"][1] = "min"
+    payload["column_units"][2] = "cm"
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    report = run_timeseries_ode_discovery(
+        manifest, data, seed=7, window=7, polynomial_degree=3,
+        max_candidates=32,
+    )
+    assert report.time_unit == "s"
+    assert report.state_units == ("m",)
+    assert report.sample_interval == pytest.approx(6.0)
+
