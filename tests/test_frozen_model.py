@@ -6,6 +6,7 @@ import json
 import numpy as np
 import pytest
 
+from aurora.discovery.candidate_generation import generate_frozen_model_candidates
 from aurora.discovery.frozen_model import (
     evaluate_frozen_model,
     evaluate_frozen_model_on_independent_data,
@@ -15,7 +16,6 @@ from aurora.discovery.frozen_model import (
     write_frozen_model,
 )
 from aurora.discovery.model_competition import compare_frozen_model_family
-from aurora.discovery.candidate_generation import generate_frozen_model_candidates
 from aurora.discovery.timeseries import run_timeseries_ode_discovery
 
 
