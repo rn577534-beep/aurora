@@ -221,22 +221,28 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
             or any(not isinstance(item, str) or not item for item in time.values())):
         raise ValueError("invalid frozen model time metadata")
     discovery = payload["discovery"]
+    config = discovery.get("search_configuration") if isinstance(discovery, dict) else None
     if (not isinstance(discovery, dict) or set(discovery) != {
             "selection_rule", "joint_validation_score", "candidate_feature_count",
             "derivative_method", "split_seed", "search_configuration"
         } or not isinstance(discovery["selection_rule"], str)
         or not isinstance(discovery["derivative_method"], str)
         or type(discovery["candidate_feature_count"]) is not int
-        or discovery["candidate_feature_count"] < 1
+        or not 1 <= discovery["candidate_feature_count"] <= 256
         or type(discovery["split_seed"]) is not int
-        or not isinstance(discovery["search_configuration"], dict)
-        or set(discovery["search_configuration"]) != {
+        or not isinstance(config, dict)
+        or set(config) != {
             "window", "polynomial_degree", "max_candidates", "max_depth", "max_nodes"
         }
-        or any(type(value) is not int or value < 1
-               for value in discovery["search_configuration"].values())
+        or any(type(value) is not int for value in config.values())
+        or not 3 <= config["window"] <= 101 or config["window"] % 2 == 0
+        or not 1 <= config["polynomial_degree"] < config["window"] - 1
+        or not 1 <= config["max_candidates"] <= 256
+        or not 1 <= config["max_depth"] <= 4
+        or not 1 <= config["max_nodes"] <= 31
         or type(discovery["joint_validation_score"]) not in (int, float)
-        or not math.isfinite(discovery["joint_validation_score"])):
+        or not math.isfinite(discovery["joint_validation_score"])
+        or discovery["joint_validation_score"] < 0):
         raise ValueError("invalid frozen model discovery metadata")
     states = payload["states"]
     equations = payload["equations"]
