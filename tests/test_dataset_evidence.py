@@ -54,6 +54,7 @@ def test_evidence_audit_marks_complete_metadata_and_uncertainty(tmp_path):
     assert report.integrity_verified is True
     assert report.metadata_complete is True
     assert report.measurement_uncertainty_complete is True
+    assert report.measurement_uncertainty_values_valid is True
     assert report.ready_for_uncertainty_aware_validation is True
     assert report.independence_proven is False
     assert report.scientific_validity_verified is False
@@ -67,3 +68,21 @@ def test_evidence_audit_lists_missing_provenance_and_uncertainty(tmp_path):
     assert report.ready_for_uncertainty_aware_validation is False
     assert "source_location_declared" in report.missing_requirements
     assert "all_state_measurement_uncertainties_declared" in report.missing_requirements
+
+
+def test_evidence_audit_does_not_mark_nonpositive_sigma_ready(tmp_path):
+    manifest_path, csv_path = _write_evidence_fixture(tmp_path)
+    rows = list(csv.DictReader(csv_path.open(encoding="utf-8")))
+    rows[0]["state_sigma"] = "-0.01"
+    with csv_path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["csv_sha256"] = hashlib.sha256(csv_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    report = audit_experimental_evidence(manifest_path, csv_path)
+    assert report.measurement_uncertainty_complete is True
+    assert report.measurement_uncertainty_values_valid is False
+    assert report.ready_for_uncertainty_aware_validation is False
+    assert "measurement_uncertainty_values_valid" in report.missing_requirements
