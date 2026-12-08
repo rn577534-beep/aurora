@@ -1,14 +1,14 @@
 """Scientific model-discovery algorithms."""
 
 from aurora.discovery.expression_tree import (
+    CoupledExpressionBasisFit,
     Expression,
     ExpressionBasisFit,
-    CoupledExpressionBasisFit,
     TreeDiscoveryReport,
     TreeFit,
     TreeTrial,
-    discover_expression_basis,
     discover_coupled_expression_basis,
+    discover_expression_basis,
     discover_expression_tree,
     evaluate_expression,
     fit_expression_constants,
