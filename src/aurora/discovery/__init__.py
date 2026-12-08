@@ -16,7 +16,6 @@ from aurora.discovery.expression_tree import (
     infer_expression_dimension,
     search_expression_trees,
 )
-from aurora.discovery.timeseries import TimeSeriesDiscoveryReport, run_timeseries_ode_discovery
 from aurora.discovery.frozen_model import (
     audit_frozen_model_dataset_independence,
     evaluate_frozen_model,
@@ -29,6 +28,7 @@ from aurora.discovery.frozen_model import (
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
 from aurora.discovery.pysr import PySRDiscovery
+from aurora.discovery.timeseries import TimeSeriesDiscoveryReport, run_timeseries_ode_discovery
 
 __all__ = [
     "Expression",
