@@ -14,6 +14,7 @@ from aurora.discovery.expression_tree import (
     infer_expression_dimension,
     search_expression_trees,
 )
+from aurora.discovery.timeseries import TimeSeriesDiscoveryReport, run_timeseries_ode_discovery
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
 from aurora.discovery.pysr import PySRDiscovery
@@ -27,6 +28,8 @@ __all__ = [
     "TreeDiscoveryReport",
     "TreeFit",
     "TreeTrial",
+    "TimeSeriesDiscoveryReport",
+    "run_timeseries_ode_discovery",
     "discover_expression_basis",
     "discover_expression_tree",
     "evaluate_expression",
