@@ -538,3 +538,210 @@ def discover_expression_basis(
             if target_dimension is not None else None
         ),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class CoupledExpressionBasisFit:
+    """Shared symbolic support with a jointly scored multi-output coefficient matrix."""
+
+    features: tuple[Expression, ...]
+    coefficients: tuple[tuple[float, ...], ...]
+    training_rmse: tuple[float, ...]
+    validation_rmse: tuple[float, ...]
+    joint_validation_score: float
+    candidate_count: int
+    feature_dimensions: tuple[Dimension, ...]
+
+
+def discover_coupled_expression_basis(
+    train_states: NDArray[np.float64],
+    train_targets: NDArray[np.float64],
+    validation_states: NDArray[np.float64],
+    validation_targets: NDArray[np.float64],
+    *,
+    state_dimensions: tuple[Dimension, ...],
+    target_dimensions: tuple[Dimension, ...],
+    train_weights: NDArray[np.float64] | None = None,
+    validation_weights: NDArray[np.float64] | None = None,
+    max_terms: int = 4,
+    max_depth: int = 2,
+    max_nodes: int = 4,
+    max_candidates: int = 64,
+    random_state: int = 42,
+) -> CoupledExpressionBasisFit:
+    """Discover a shared sparse feature support for a coupled vector field.
+
+    All output equations are fitted together on one shared candidate library.
+    Each output has its own uncertainty weights and coefficients; a single
+    normalized multi-output validation objective selects the common support.
+    No test data are accepted by this function.
+    """
+    if (
+        train_states.ndim != 2 or validation_states.ndim != 2
+        or train_states.shape[1] != validation_states.shape[1]
+        or train_targets.ndim != 2 or validation_targets.ndim != 2
+        or train_targets.shape[1] != validation_targets.shape[1]
+        or train_targets.shape[0] != train_states.shape[0]
+        or validation_targets.shape[0] != validation_states.shape[0]
+        or train_targets.shape[1] != len(target_dimensions)
+        or len(state_dimensions) != train_states.shape[1]
+        or not all(np.isfinite(array).all() for array in (
+            train_states, validation_states, train_targets, validation_targets
+        ))
+    ):
+        raise ValueError("coupled state/target arrays and dimension schemas must align")
+    if (
+        not 1 <= max_terms <= 8 or not 1 <= max_candidates <= 256
+        or not 1 <= max_depth <= 4 or not 1 <= max_nodes <= 31
+    ):
+        raise ValueError("coupled expression search limits are outside supported bounds")
+    if (train_states.shape[0] + validation_states.shape[0]) * max_candidates > 2_000_000:
+        raise ValueError("coupled expression matrix budget exceeded (2,000,000 elements)")
+    if train_weights is None:
+        train_weights = np.ones(train_targets.shape, dtype=float)
+    if validation_weights is None:
+        validation_weights = np.ones(validation_targets.shape, dtype=float)
+    if (
+        train_weights.shape != train_targets.shape
+        or validation_weights.shape != validation_targets.shape
+        or not np.isfinite(train_weights).all()
+        or not np.isfinite(validation_weights).all()
+        or np.any(train_weights <= 0) or np.any(validation_weights <= 0)
+    ):
+        raise ValueError("coupled sample weights must be finite, positive, and target-aligned")
+    train_weights = train_weights / np.mean(train_weights, axis=0, keepdims=True)
+    validation_weights = validation_weights / np.mean(validation_weights, axis=0, keepdims=True)
+
+    # A common evolved candidate pool is seeded independently by each output.
+    from aurora.discovery.expression_evolution import evolve_expression_trees
+
+    candidate_map: dict[str, Expression] = {
+        tree.canonical(): tree for tree in generate_expression_trees(
+            train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
+        )
+    }
+    for output_index in range(train_targets.shape[1]):
+        evolved = evolve_expression_trees(
+            train_states,
+            train_targets[:, output_index],
+            initial_trees=tuple(candidate_map.values()),
+            max_depth=max_depth,
+            max_nodes=max_nodes,
+            population_size=min(16, max_candidates),
+            generations=1,
+            max_candidates=max_candidates,
+            random_state=random_state + output_index,
+        )
+        for tree in evolved:
+            candidate_map.setdefault(tree.canonical(), tree)
+
+    valid: list[Expression] = []
+    dimensions: dict[str, Dimension] = {}
+    for tree in sorted(candidate_map.values(), key=lambda item: item.canonical()):
+        try:
+            dimensions[tree.canonical()] = infer_expression_dimension(tree, state_dimensions)
+        except ValueError:
+            continue
+        valid.append(tree)
+    valid = valid[:max_candidates]
+    if not valid:
+        raise ValueError("SI constraints rejected every coupled expression feature")
+    train_matrix = np.column_stack([evaluate_expression(tree, train_states) for tree in valid])
+    validation_matrix = np.column_stack([
+        evaluate_expression(tree, validation_states) for tree in valid
+    ])
+
+    target_scales = np.sqrt(np.average(
+        np.square(validation_targets - np.average(
+            validation_targets, axis=0, weights=None
+        )),
+        axis=0,
+        weights=None,
+    ))
+    target_scales = np.maximum(target_scales, 1e-12)
+
+    def fit_support(support: tuple[int, ...]):
+        coefficients = np.zeros((len(support), train_targets.shape[1]), dtype=float)
+        train_errors = np.empty(train_targets.shape[1], dtype=float)
+        validation_errors = np.empty(train_targets.shape[1], dtype=float)
+        for output_index in range(train_targets.shape[1]):
+            root = np.sqrt(train_weights[:, output_index])
+            design = train_matrix[:, support]
+            coefficients[:, output_index] = np.linalg.lstsq(
+                design * root[:, None],
+                train_targets[:, output_index] * root,
+                rcond=None,
+            )[0]
+            train_residual = train_targets[:, output_index] - design @ coefficients[:, output_index]
+            validation_residual = (
+                validation_targets[:, output_index]
+                - validation_matrix[:, support] @ coefficients[:, output_index]
+            )
+            train_errors[output_index] = np.sqrt(np.average(
+                train_residual**2, weights=train_weights[:, output_index]
+            ))
+            validation_errors[output_index] = np.sqrt(np.average(
+                validation_residual**2, weights=validation_weights[:, output_index]
+            ))
+        joint_score = float(np.mean(np.square(validation_errors / target_scales)))
+        return coefficients, train_errors, validation_errors, joint_score
+
+    beam: list[tuple[int, ...]] = [()]
+    best = None
+    beam_width = min(16, max(4, max_candidates // 4))
+    expansion_width = min(12, len(valid))
+    for _ in range(min(max_terms, len(valid))):
+        expanded: dict[tuple[int, ...], tuple] = {}
+        for support in beam:
+            residuals = train_targets.copy()
+            if support:
+                coefficients, _, _, _ = fit_support(support)
+                residuals -= train_matrix[:, support] @ coefficients
+            ranked: list[tuple[float, int]] = []
+            for feature_index in range(len(valid)):
+                if feature_index in support:
+                    continue
+                column = train_matrix[:, feature_index]
+                score = 0.0
+                for output_index in range(train_targets.shape[1]):
+                    root = np.sqrt(train_weights[:, output_index])
+                    weighted_column = column * root
+                    weighted_residual = residuals[:, output_index] * root
+                    denominator = np.linalg.norm(weighted_column) * np.linalg.norm(weighted_residual)
+                    correlation = (
+                        abs(float(weighted_column @ weighted_residual)) / denominator
+                        if denominator > 1e-14 else 0.0
+                    )
+                    score += correlation**2
+                ranked.append((score, feature_index))
+            ranked.sort(key=lambda item: (-item[0], item[1]))
+            for _, feature_index in ranked[:expansion_width]:
+                proposal = tuple(sorted((*support, feature_index)))
+                fitted = fit_support(proposal)
+                expanded[proposal] = fitted
+                snapshot = (fitted[3], len(proposal), proposal, fitted)
+                if best is None or snapshot[:2] < best[:2]:
+                    best = snapshot
+        if not expanded:
+            break
+        beam = [
+            support for support, _ in sorted(
+                expanded.items(), key=lambda item: (item[1][3], len(item[0]), item[0])
+            )[:beam_width]
+        ]
+    if best is None:
+        raise ValueError("coupled expression grammar produced no candidate support")
+    support = best[2]
+    coefficients, train_errors, validation_errors, joint_score = best[3]
+    return CoupledExpressionBasisFit(
+        features=tuple(valid[index] for index in support),
+        coefficients=tuple(
+            tuple(float(value) for value in coefficients[:, output_index])
+            for output_index in range(train_targets.shape[1])
+        ),
+        training_rmse=tuple(float(value) for value in train_errors),
+        validation_rmse=tuple(float(value) for value in validation_errors),
+        joint_validation_score=joint_score,
+        candidate_count=len(valid),
+        feature_dimensions=tuple(dimensions[valid[index].canonical()] for index in support),
+    )
