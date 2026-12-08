@@ -384,3 +384,22 @@ The optional CLI flag --frozen-model-output writes a replayable model alongside 
 The evaluate_frozen_model API replays the stored vector field without fitting. For a candidate new dataset, audit_frozen_model_dataset_independence first checks that the supplied original files match the artifact's recorded source hashes, then invokes the existing provenance and sample-overlap auditor. evaluate_frozen_model_on_independent_data reads the audited target CSV itself, checks state quantities and SI dimensions, estimates derivatives using the frozen estimator configuration, and scores both derivative predictions and variable-step RK4 trajectory rollouts without refitting. The result records the target manifest/data hashes and the unresolved independence warnings. This binds evaluation to the dataset whose hashes and overlap were audited.
 
 Important interpretation: the fingerprint detects modification only when the expected fingerprint is trusted; it is not a digital signature and does not authenticate who created the artifact. Likewise, no_declared_overlap_detected means only that the available metadata audit found no overlap. The dataset auditor intentionally does not certify independent sampling, so the frozen replay result preserves independent_holdout_verified=false unless a future evidence process can establish stronger independence. Software tests use synthetic fixtures and do not establish scientific validity.
+
+
+### Experimental evidence readiness and measurement uncertainty
+
+The dataset evidence audit (`aurora.datasets.audit_experimental_evidence`) checks CSV/manifest integrity, source locator, specific license declaration, phenomenon, experimental unit, measurement method, collection/study/laboratory identifiers, upstream source IDs, semantic state columns, trajectory groups, and declared per-state measurement standard deviations. It reports missing requirements rather than guessing them. Its `ready_for_uncertainty_aware_validation` flag means only that these metadata requirements are present; it does not authenticate the source, prove independent sampling, or validate a scientific claim.
+
+Frozen external replay now includes source and target evidence-readiness reports. If the target manifest declares a `measurement_uncertainty_columns` mapping from every state quantity to a metadata column, with `measurement_uncertainty_kind` set to `standard_deviation`, the replay checks matching physical dimensions and positive finite sigma values. It reports the standardized trajectory residual relative to measurement sigma and the fraction within 1.96 measurement standard deviations. This is a measurement-only residual diagnostic, not a predictive interval or a calibrated 95% coverage claim: model uncertainty is not estimated. If uncertainty columns are absent, these metrics are omitted/empty and the evidence-readiness report explains the gap.
+
+An external replay can be run with:
+
+```bash
+python scripts/evaluate_frozen_model.py \\
+  --model artifacts/frozen-vector-field.json \\
+  --source-manifest data/source.provenance.json \\
+  --source-csv data/source.csv \\
+  --target-manifest data/new-experiment.provenance.json \\
+  --target-csv data/new-experiment.csv \\
+  --output artifacts/external-replay.json
+```
