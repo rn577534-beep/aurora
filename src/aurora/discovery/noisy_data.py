@@ -160,3 +160,60 @@ def differentiate_trajectories_with_uncertainty(
         for trajectory in trajectories
     ]
     return np.vstack([item[0] for item in results]), np.vstack([item[1] for item in results])
+
+
+def estimate_derivatives_with_uncertainty_at_times(
+    values: NDArray[np.float64],
+    times: NDArray[np.float64],
+    *,
+    window: int = 7,
+    polynomial_degree: int = 3,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Estimate derivatives on irregular timestamps using local polynomial fits.
+
+    Each window uses its actual time offsets, not an assumed global sample
+    interval. Standard errors retain the same conditional homoscedastic-noise
+    assumptions as the uniform-grid estimator.
+    """
+    if (
+        values.ndim != 2 or values.shape[0] < 3 or not np.isfinite(values).all()
+        or times.ndim != 1 or times.shape[0] != values.shape[0]
+        or not np.isfinite(times).all()
+    ):
+        raise ValueError("values and times must be finite and row-aligned")
+    if np.any(np.diff(times) <= 0):
+        raise ValueError("times must be strictly increasing")
+    if (
+        not isinstance(window, int) or isinstance(window, bool)
+        or window < 3 or window % 2 == 0 or window > values.shape[0]
+    ):
+        raise ValueError("window must be an odd integer between 3 and sample count")
+    if (
+        not isinstance(polynomial_degree, int) or isinstance(polynomial_degree, bool)
+        or polynomial_degree < 1 or polynomial_degree >= window - 1
+    ):
+        raise ValueError("polynomial_degree must leave at least one residual degree of freedom")
+
+    half = window // 2
+    derivatives = np.empty_like(values, dtype=float)
+    standard_errors = np.empty_like(values, dtype=float)
+    for index in range(values.shape[0]):
+        start = min(max(index - half, 0), values.shape[0] - window)
+        stop = start + window
+        offsets = times[start:stop] - times[index]
+        design = np.vander(offsets, N=polynomial_degree + 1, increasing=True)
+        observations = values[start:stop]
+        coefficients, _, rank, _ = np.linalg.lstsq(design, observations, rcond=None)
+        if rank != polynomial_degree + 1:
+            raise ValueError("local polynomial design matrix is rank deficient")
+        residual = observations - design @ coefficients
+        degrees_of_freedom = window - (polynomial_degree + 1)
+        residual_variance = np.sum(residual**2, axis=0) / degrees_of_freedom
+        covariance_factor = np.linalg.inv(design.T @ design)[1, 1]
+        derivatives[index] = coefficients[1]
+        standard_errors[index] = np.sqrt(
+            np.maximum(0.0, residual_variance * covariance_factor)
+        )
+    if not np.isfinite(derivatives).all() or not np.isfinite(standard_errors).all():
+        raise FloatingPointError("irregular-grid derivative or uncertainty became non-finite")
+    return derivatives, standard_errors
