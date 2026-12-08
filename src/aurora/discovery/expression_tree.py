@@ -438,41 +438,56 @@ def discover_expression_basis(
     validation_matrix = np.column_stack([
         evaluate_expression(tree, validation_states) for tree in trees
     ])
-    selected: list[int] = []
-    available = set(range(len(trees)))
+    # A bounded beam avoids committing to the single locally strongest
+    # residual feature. This matters when the target is a sum of terms whose
+    # individual correlations are weaker than a flexible surrogate feature.
+    beam: list[tuple[int, ...]] = [()]
     best: tuple[float, float, tuple[int, ...], NDArray[np.float64]] | None = None
+    beam_width = min(24, max(8, max_candidates // 3))
+    expansion_width = min(12, len(trees))
 
     for _ in range(min(max_terms, len(trees))):
-        residual = train_target.copy()
-        if selected:
-            current = train_matrix[:, selected]
-            current_coefficients = np.linalg.lstsq(current, train_target, rcond=None)[0]
-            residual -= current @ current_coefficients
+        expanded: dict[tuple[int, ...], tuple[float, float, NDArray[np.float64]]] = {}
+        for selected in beam:
+            residual = train_target.copy()
+            if selected:
+                current = train_matrix[:, selected]
+                current_coefficients = np.linalg.lstsq(current, train_target, rcond=None)[0]
+                residual -= current @ current_coefficients
 
-        ranked: list[tuple[float, int]] = []
-        for index in available:
-            column = train_matrix[:, index]
-            denominator = float(np.linalg.norm(column) * np.linalg.norm(residual))
-            correlation = (
-                abs(float(column @ residual)) / denominator
-                if denominator > 1e-14 else 0.0
-            )
-            ranked.append((correlation, index))
-        if not ranked:
+            available = [index for index in range(len(trees)) if index not in selected]
+            ranked: list[tuple[float, int]] = []
+            for index in available:
+                column = train_matrix[:, index]
+                denominator = float(np.linalg.norm(column) * np.linalg.norm(residual))
+                correlation = (
+                    abs(float(column @ residual)) / denominator
+                    if denominator > 1e-14 else 0.0
+                )
+                ranked.append((correlation, index))
+            ranked.sort(key=lambda item: (-item[0], item[1]))
+            for _, next_index in ranked[:expansion_width]:
+                proposal = tuple(sorted((*selected, next_index)))
+                design = train_matrix[:, proposal]
+                coefficients = np.linalg.lstsq(design, train_target, rcond=None)[0]
+                train_error = train_target - design @ coefficients
+                validation_error = validation_target - validation_matrix[:, proposal] @ coefficients
+                train_rmse = float(np.sqrt(np.mean(np.square(train_error))))
+                validation_rmse = float(np.sqrt(np.mean(np.square(validation_error))))
+                expanded[proposal] = (validation_rmse, train_rmse, coefficients.copy())
+                snapshot = (validation_rmse, train_rmse, proposal, coefficients.copy())
+                if best is None or (snapshot[0], len(snapshot[2]), snapshot[2]) < (
+                    best[0], len(best[2]), best[2]
+                ):
+                    best = snapshot
+        if not expanded:
             break
-        _, next_index = max(ranked, key=lambda item: (item[0], -item[1]))
-        selected.append(next_index)
-        available.remove(next_index)
-
-        design = train_matrix[:, selected]
-        coefficients = np.linalg.lstsq(design, train_target, rcond=None)[0]
-        train_error = train_target - design @ coefficients
-        validation_error = validation_target - validation_matrix[:, selected] @ coefficients
-        train_rmse = float(np.sqrt(np.mean(np.square(train_error))))
-        validation_rmse = float(np.sqrt(np.mean(np.square(validation_error))))
-        snapshot = (validation_rmse, train_rmse, tuple(selected), coefficients.copy())
-        if best is None or (snapshot[0], len(snapshot[2])) < (best[0], len(best[2])):
-            best = snapshot
+        beam = [
+            proposal for proposal, _ in sorted(
+                expanded.items(),
+                key=lambda item: (item[1][0], len(item[0]), item[0]),
+            )[:beam_width]
+        ]
 
     if best is None:
         raise ValueError("expression grammar produced no candidate features")
