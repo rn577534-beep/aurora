@@ -1,0 +1,278 @@
+"""Safe, versioned serialization and replay for discovered vector fields.
+
+Frozen artifacts contain only JSON data and allowlisted expression AST nodes.
+They are integrity-protected, not cryptographically signed or authenticated.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from aurora.discovery.expression_tree import Expression, evaluate_expression
+
+SCHEMA_VERSION = 1
+MAX_ARTIFACT_BYTES = 2_000_000
+MAX_STATES = 8
+MAX_FEATURES = 8
+MAX_AST_NODES = 64
+_TOKEN = re.compile(
+    r"exp\\(-x\\^2\\)|x[0-9]+|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?|[A-Za-z_]+|[()+*]"
+)
+
+
+def _canonical_json(payload: dict[str, Any]) -> bytes:
+    return json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def _encode_expression(node: Expression) -> dict[str, Any]:
+    result: dict[str, Any] = {"op": node.op}
+    if node.op == "variable":
+        result["index"] = node.index
+    elif node.op == "constant":
+        result["value"] = float(node.value)
+    else:
+        result["children"] = [_encode_expression(child) for child in node.children]
+    return result
+
+
+def _decode_expression(payload: Any, *, depth: int = 0, budget: list[int] | None = None) -> Expression:
+    if budget is None:
+        budget = [0]
+    budget[0] += 1
+    if depth > 16 or budget[0] > MAX_AST_NODES or not isinstance(payload, dict):
+        raise ValueError("frozen expression exceeds structural limits")
+    op = payload.get("op")
+    if op == "variable":
+        if set(payload) != {"op", "index"} or type(payload["index"]) is not int:
+            raise ValueError("invalid frozen variable node")
+        return Expression("variable", index=payload["index"])
+    if op == "constant":
+        if set(payload) != {"op", "value"} or type(payload["value"]) not in (int, float):
+            raise ValueError("invalid frozen constant node")
+        value = float(payload["value"])
+        if not math.isfinite(value):
+            raise ValueError("frozen constants must be finite")
+        return Expression("constant", value=value)
+    if op not in {"add", "multiply", "sin", "cos", "tanh", "exp_neg_square"}:
+        raise ValueError("frozen artifact contains a non-allowlisted operation")
+    if set(payload) != {"op", "children"} or not isinstance(payload["children"], list):
+        raise ValueError("invalid frozen operator node")
+    children = tuple(
+        _decode_expression(child, depth=depth + 1, budget=budget)
+        for child in payload["children"]
+    )
+    return Expression(op, children)
+
+
+def _parse_canonical(source: str) -> Expression:
+    """Parse the project's canonical expression notation without eval."""
+    tokens = _TOKEN.findall(source)
+    if "".join(tokens).replace(" ", "") != source.replace(" ", ""):
+        raise ValueError("unsupported expression notation in discovery report")
+    position = 0
+
+    def take(expected: str | None = None) -> str:
+        nonlocal position
+        if position >= len(tokens):
+            raise ValueError("unexpected end of expression")
+        token = tokens[position]
+        if expected is not None and token != expected:
+            raise ValueError("malformed canonical expression")
+        position += 1
+        return token
+
+    def parse() -> Expression:
+        token = take()
+        if token.startswith("x") and token[1:].isdigit():
+            return Expression("variable", index=int(token[1:]))
+        if token == "exp(-x^2)":
+            take("(")
+            child = parse()
+            take(")")
+            return Expression("exp_neg_square", (child,))
+        if token in {"sin", "cos", "tanh"}:
+            take("(")
+            child = parse()
+            take(")")
+            return Expression(token, (child,))
+        if token == "(":
+            left = parse()
+            operator = take()
+            if operator not in {"+", "*"}:
+                raise ValueError("unsupported canonical binary operator")
+            right = parse()
+            take(")")
+            return Expression("add" if operator == "+" else "multiply", (left, right))
+        try:
+            value = float(token)
+        except ValueError as error:
+            raise ValueError("unsupported canonical expression token") from error
+        return Expression("constant", value=value)
+
+    expression = parse()
+    if position != len(tokens):
+        raise ValueError("trailing tokens in canonical expression")
+    return expression
+
+
+def _fingerprint(payload: dict[str, Any]) -> str:
+    body = {key: value for key, value in payload.items() if key != "fingerprint"}
+    return hashlib.sha256(_canonical_json(body)).hexdigest()
+
+
+def freeze_timeseries_report(
+    report: Any, *, algorithm_version: str = "aurora-timeseries-v1"
+) -> dict[str, Any]:
+    """Create a portable frozen artifact from a TimeSeriesDiscoveryReport."""
+    if not isinstance(algorithm_version, str) or not algorithm_version.strip():
+        raise ValueError("algorithm_version must be a non-empty string")
+    equations = []
+    for equation in report.equations:
+        if len(equation.feature_expressions) != len(equation.coefficients):
+            raise ValueError("equation features and coefficients are misaligned")
+        equations.append({
+            "state_quantity": equation.state_quantity,
+            "features": [_encode_expression(_parse_canonical(item))
+                         for item in equation.feature_expressions],
+            "coefficients": [float(value) for value in equation.coefficients],
+            "coefficient_dimensions": list(equation.coefficient_dimensions),
+        })
+    state_count = len(report.state_quantities)
+    if not 1 <= state_count <= MAX_STATES or len(equations) != state_count:
+        raise ValueError("discovery report has an unsupported state schema")
+    if len(report.state_units) != state_count or len(report.state_dimensions) != state_count:
+        raise ValueError("discovery report state metadata is misaligned")
+    for digest in (report.manifest_sha256, report.data_sha256, report.split_sha256):
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("source and split hashes must be lowercase SHA-256 digests")
+    payload: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "algorithm_version": algorithm_version,
+        "source": {
+            "dataset_id": report.dataset_id,
+            "manifest_sha256": report.manifest_sha256,
+            "data_sha256": report.data_sha256,
+            "split_sha256": report.split_sha256,
+        },
+        "time": {"quantity": report.time_quantity, "unit": report.time_unit},
+        "states": [{
+            "quantity": quantity, "unit": unit, "dimension": dimension,
+        } for quantity, unit, dimension in zip(
+            report.state_quantities, report.state_units, report.state_dimensions, strict=True
+        )],
+        "equations": equations,
+        "discovery": {
+            "selection_rule": report.selection_rule,
+            "joint_validation_score": float(report.joint_validation_score),
+            "candidate_feature_count": int(report.candidate_feature_count),
+            "derivative_method": report.derivative_method,
+        },
+    }
+    encoded = _canonical_json(payload)
+    if len(encoded) > MAX_ARTIFACT_BYTES:
+        raise ValueError("frozen model artifact exceeds size limit")
+    payload["fingerprint"] = _fingerprint(payload)
+    validate_frozen_model(payload)
+    return payload
+
+
+def validate_frozen_model(payload: Any) -> dict[str, Any]:
+    """Validate schema, bounds, expression trees and artifact fingerprint."""
+    if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("unsupported frozen model schema")
+    if set(payload) != {
+        "schema_version", "algorithm_version", "source", "time", "states",
+        "equations", "discovery", "fingerprint",
+    }:
+        raise ValueError("frozen model has missing or unexpected top-level fields")
+    if not isinstance(payload["fingerprint"], str) or not re.fullmatch(
+        r"[0-9a-f]{64}", payload["fingerprint"]
+    ) or _fingerprint(payload) != payload["fingerprint"]:
+        raise ValueError("frozen model fingerprint mismatch (artifact modified or corrupted)")
+    source = payload["source"]
+    if not isinstance(source, dict) or set(source) != {
+        "dataset_id", "manifest_sha256", "data_sha256", "split_sha256"
+    }:
+        raise ValueError("invalid frozen model source metadata")
+    for key in ("manifest_sha256", "data_sha256", "split_sha256"):
+        if not isinstance(source[key], str) or not re.fullmatch(r"[0-9a-f]{64}", source[key]):
+            raise ValueError("invalid frozen model source digest")
+    states = payload["states"]
+    equations = payload["equations"]
+    if not isinstance(states, list) or not 1 <= len(states) <= MAX_STATES:
+        raise ValueError("invalid frozen model state schema")
+    if not isinstance(equations, list) or len(equations) != len(states):
+        raise ValueError("frozen model equation count does not match state count")
+    for state, equation in zip(states, equations, strict=True):
+        if not isinstance(state, dict) or set(state) != {"quantity", "unit", "dimension"}:
+            raise ValueError("invalid frozen state metadata")
+        if not isinstance(equation, dict) or set(equation) != {
+            "state_quantity", "features", "coefficients", "coefficient_dimensions"
+        }:
+            raise ValueError("invalid frozen equation schema")
+        features, coefficients, dimensions = (
+            equation["features"], equation["coefficients"], equation["coefficient_dimensions"]
+        )
+        if (not isinstance(features, list) or not 1 <= len(features) <= MAX_FEATURES
+                or not isinstance(coefficients, list) or len(coefficients) != len(features)
+                or not isinstance(dimensions, list) or len(dimensions) != len(features)):
+            raise ValueError("frozen equation feature/coefficient schema is misaligned")
+        for feature in features:
+            _decode_expression(feature)
+        if any(type(value) not in (int, float) or not math.isfinite(value)
+               for value in coefficients):
+            raise ValueError("frozen coefficients must be finite numbers")
+        if any(not isinstance(item, str) for item in dimensions):
+            raise ValueError("frozen coefficient dimensions must be strings")
+    return payload
+
+
+def write_frozen_model(path: str | Path, payload: dict[str, Any]) -> str:
+    """Validate and write a canonical JSON artifact; return its fingerprint."""
+    model = validate_frozen_model(payload)
+    destination = Path(path)
+    destination.write_bytes(_canonical_json(model) + b"\\n")
+    return model["fingerprint"]
+
+
+def load_frozen_model(path: str | Path) -> dict[str, Any]:
+    """Load a bounded JSON artifact and verify its fingerprint before use."""
+    source = Path(path)
+    if source.stat().st_size > MAX_ARTIFACT_BYTES + 128:
+        raise ValueError("frozen model artifact exceeds size limit")
+    payload = json.loads(source.read_text(encoding="utf-8"))
+    return validate_frozen_model(payload)
+
+
+def evaluate_frozen_model(
+    payload: dict[str, Any], states: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Replay the frozen vector field without fitting or changing coefficients."""
+    model = validate_frozen_model(payload)
+    values = np.asarray(states, dtype=float)
+    if values.ndim != 2 or values.shape[1] != len(model["states"]):
+        raise ValueError("replay states do not match the frozen model schema")
+    if not np.isfinite(values).all():
+        raise ValueError("replay states must be finite")
+    columns = []
+    for equation in model["equations"]:
+        prediction = np.zeros(values.shape[0], dtype=float)
+        for feature_payload, coefficient in zip(
+            equation["features"], equation["coefficients"], strict=True
+        ):
+            feature = _decode_expression(feature_payload)
+            prediction += float(coefficient) * evaluate_expression(feature, values)
+        if not np.isfinite(prediction).all():
+            raise FloatingPointError("frozen model replay became non-finite")
+        columns.append(prediction)
+    return np.column_stack(columns)
