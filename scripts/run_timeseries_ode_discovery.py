@@ -29,7 +29,7 @@ def main() -> None:
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
-        json.dumps(report.to_dict(), indent=2, sort_keys=True, allow_nan=False) + "\\n",
+        json.dumps(report.to_dict(), indent=2, sort_keys=True, allow_nan=False) + "\n",
         encoding="utf-8",
     )
     print(f"Saved derivative-space ODE discovery report: {args.output}")
