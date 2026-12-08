@@ -149,7 +149,7 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     assert np.isfinite([result["rollout_rmse"], result["rollout_mae"]]).all()
     assert result["measurement_uncertainty_kind"] == "standard_deviation"
     assert np.isfinite(result["measurement_standardized_rollout_rmse_by_state"]["dimensionless_state"])
-    assert 0.0 <= result["measurement_95pct_coverage_by_state"]["dimensionless_state"] <= 1.0
+    assert 0.0 <= result["rollout_residual_within_1_96_measurement_sigma_by_state"]["dimensionless_state"] <= 1.0
     assert result["model_uncertainty_estimated"] is False
     assert result["source_evidence_readiness"]["independence_proven"] is False
     assert result["target_evidence_readiness"]["metadata_complete"] is False
