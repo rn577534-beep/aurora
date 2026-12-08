@@ -354,38 +354,102 @@ def audit_frozen_model_dataset_independence(
 
 def evaluate_frozen_model_on_independent_data(
     payload: dict[str, Any],
-    states: NDArray[np.float64],
-    observed_derivatives: NDArray[np.float64],
-    independence_report: Any,
+    source_manifest_path: str | Path,
+    source_csv_path: str | Path,
+    target_manifest_path: str | Path,
+    target_csv_path: str | Path,
 ) -> dict[str, Any]:
-    """Score a frozen model on new observations without refitting.
+    """Audit and score a frozen vector field directly from a new dataset.
 
-    Metadata-only independence audits cannot certify independent sampling;
-    this function reports that status explicitly instead of upgrading it.
+    Target states and derivatives are read from the audited CSV itself, so the
+    scored observations cannot accidentally be substituted from another file.
+    Derivative estimates use the frozen model's recorded window configuration.
     """
     model = validate_frozen_model(payload)
-    if independence_report.source_dataset_id != model["source"]["dataset_id"]:
-        raise ValueError("independence audit source does not match frozen model dataset")
-    if independence_report.status not in {\n        "independence_not_established", "no_declared_overlap_detected", "dependent_or_overlapping"\n    }:
-        raise ValueError("target dataset has an unknown or blocking independence-audit status")
-    if independence_report.status == "dependent_or_overlapping" or independence_report.reasons:
+    audit = audit_frozen_model_dataset_independence(
+        model, source_manifest_path, source_csv_path, target_manifest_path, target_csv_path
+    )
+    if audit.status == "dependent_or_overlapping" or audit.reasons:
         raise ValueError("target dataset has blocking provenance or sample-overlap findings")
-    predicted = evaluate_frozen_model(model, states)
-    observed = np.asarray(observed_derivatives, dtype=float)
-    if observed.shape != predicted.shape or not np.isfinite(observed).all():
-        raise ValueError("observed derivatives must be finite and match replay output shape")
-    residual = predicted - observed
+
+    from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
+    from aurora.discovery.timeseries import _load_trajectory_table
+    from aurora.units import get_unit, normalize_to_si
+
+    manifest, rows = _load_trajectory_table(target_manifest_path, target_csv_path)
+    names = manifest["column_names"]
+    roles = manifest["column_roles"]
+    quantities = manifest.get("column_quantities", names)
+    units = manifest["column_units"]
+    time_index = roles.index("time")
+    if quantities[time_index] != model["time"]["quantity"]:
+        raise ValueError("target time quantity does not match frozen model")
+    if get_unit(units[time_index]).dimension != get_unit(model["time"]["unit"]).dimension:
+        raise ValueError("target time dimension does not match frozen model")
+    state_indices = [index for index, role in enumerate(roles) if role == "feature"]
+    target_quantities = tuple(quantities[index] for index in state_indices)
+    frozen_quantities = tuple(state["quantity"] for state in model["states"])
+    if target_quantities != frozen_quantities:
+        raise ValueError("target state quantities/order do not match frozen model")
+    for index, state in zip(state_indices, model["states"], strict=True):
+        if repr(get_unit(units[index]).dimension.exponents) != state["dimension"]:
+            raise ValueError("target state dimension does not match frozen model")
+
+    group_columns = tuple(
+        name for name, role in zip(names, roles, strict=True) if role == "group"
+    )
+    if not group_columns:
+        raise ValueError("independent replay requires declared trajectory group columns")
+    groups: dict[tuple[str, ...], list[dict[str, str]]] = {}
+    for row in rows:
+        key = tuple(row[column].strip() for column in group_columns)
+        if any(not value for value in key):
+            raise ValueError("target trajectory group values must be non-empty")
+        groups.setdefault(key, []).append(row)
+    if not groups:
+        raise ValueError("target dataset contains no trajectory groups")
+
+    config = model["discovery"]["search_configuration"]
+    state_parts: list[np.ndarray] = []
+    derivative_parts: list[np.ndarray] = []
+    for group_rows in groups.values():
+        ordered = sorted(group_rows, key=lambda row: float(row[names[time_index]]))
+        times = np.asarray(normalize_to_si(
+            np.asarray([float(row[names[time_index]]) for row in ordered], dtype=float),
+            unit=units[time_index],
+        ), dtype=float)
+        raw_states = np.asarray(
+            [[float(row[names[index]]) for index in state_indices] for row in ordered],
+            dtype=float,
+        )
+        states = np.column_stack([
+            normalize_to_si(raw_states[:, column_index], unit=units[index])
+            for column_index, index in enumerate(state_indices)
+        ])
+        if (len(times) < config["window"] or not np.isfinite(times).all()
+                or not np.isfinite(states).all() or np.any(np.diff(times) <= 0)):
+            raise ValueError("target trajectories need enough finite samples and increasing times")
+        derivatives, _ = estimate_derivatives_with_uncertainty_at_times(
+            states, times, window=config["window"],
+            polynomial_degree=config["polynomial_degree"],
+        )
+        state_parts.append(states)
+        derivative_parts.append(derivatives)
+
+    target_states = np.vstack(state_parts)
+    observed_derivatives = np.vstack(derivative_parts)
+    predicted_derivatives = evaluate_frozen_model(model, target_states)
+    residual = predicted_derivatives - observed_derivatives
     return {
         "model_fingerprint": model["fingerprint"],
         "source_dataset_id": model["source"]["dataset_id"],
-        "target_dataset_id": independence_report.target_dataset_id,
-        "observations": int(observed.shape[0]),
+        "target_dataset_id": audit.target_dataset_id,
+        "observations": int(target_states.shape[0]),
+        "trajectories": len(groups),
         "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
         "mae_by_state": np.mean(np.abs(residual), axis=0).tolist(),
-        "independence_audit_status": independence_report.status,
-        "independent_holdout_verified": bool(
-            independence_report.safe_for_independent_holdout
-        ),
-        "independence_warnings": list(independence_report.warnings),
+        "independence_audit_status": audit.status,
+        "independent_holdout_verified": bool(audit.safe_for_independent_holdout),
+        "independence_warnings": list(audit.warnings),
         "refitted": False,
     }
