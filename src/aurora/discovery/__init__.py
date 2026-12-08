@@ -36,7 +36,7 @@ __all__ = [
     "TreeFit",
     "TreeTrial",
     "TimeSeriesDiscoveryReport",
-    "evaluate_frozen_model",
+    "audit_frozen_model_dataset_independence",\n    "evaluate_frozen_model",\n    "evaluate_frozen_model_on_independent_data",
     "freeze_timeseries_report",
     "load_frozen_model",
     "validate_frozen_model",
