@@ -47,9 +47,12 @@ def test_converts_kilometres_per_hour_to_metres_per_second():
 
 
 def test_all_seven_si_base_dimensions_are_supported():
+    from aurora.constraints.dimensions import Dimension
     from aurora.units import get_unit, normalize_to_si
 
-    assert get_unit("K").dimension == get_unit("K").dimension
+    assert get_unit("K").dimension == Dimension.base("temperature")
+    assert get_unit("mol").dimension == Dimension.base("amount")
+    assert get_unit("cd").dimension == Dimension.base("luminosity")
     assert normalize_to_si(298.15, unit="K") == pytest.approx(298.15)
     assert normalize_to_si(1.0, unit="mol") == pytest.approx(1.0)
     assert normalize_to_si(1.0, unit="cd") == pytest.approx(1.0)
