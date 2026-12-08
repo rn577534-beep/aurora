@@ -248,3 +248,23 @@ def test_coupled_expression_discovery_selects_shared_vector_field_support():
     assert fit.validation_rmse[1] < 1e-6
     assert fit.joint_validation_score < 1e-10
     assert {feature.canonical() for feature in fit.features} >= {"x0", "x1"}
+
+
+def test_sparse_expression_basis_uses_uncertainty_weights():
+    from aurora.discovery.expression_tree import discover_expression_basis
+
+    train = np.linspace(-1.0, 1.0, 120).reshape(-1, 1)
+    validation = np.linspace(-0.9, 0.9, 60).reshape(-1, 1)
+    target = 2.0 * train[:, 0]
+    target[0] += 100.0
+    weights = np.ones(train.shape[0])
+    weights[0] = 0.001
+    fit = discover_expression_basis(
+        train, target, validation, 2.0 * validation[:, 0],
+        max_terms=2, train_weights=weights,
+    )
+    prediction = sum(
+        coefficient * evaluate_expression(feature, validation)
+        for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+    )
+    assert np.sqrt(np.mean((prediction - 2.0 * validation[:, 0]) ** 2)) < 0.05
