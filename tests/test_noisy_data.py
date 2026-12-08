@@ -78,7 +78,8 @@ def test_derivative_uncertainty_requires_residual_degrees_of_freedom():
 
 
 def test_irregular_timestamp_derivative_recovers_cubic_polynomial():
-    time = np.linspace(-1.0, 1.0, 101) ** 3
+    base = np.linspace(-1.0, 1.0, 101)
+    time = base + 0.1 * base**2
     values = (time**3 + 2.0 * time**2 - time).reshape(-1, 1)
     derivative, uncertainty = estimate_derivatives_with_uncertainty_at_times(
         values, time, window=9, polynomial_degree=3
