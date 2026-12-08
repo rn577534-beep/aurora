@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from aurora.discovery.frozen_model import (
-    audit_frozen_model_dataset_independence,
     evaluate_frozen_model,
     evaluate_frozen_model_on_independent_data,
     freeze_timeseries_report,
