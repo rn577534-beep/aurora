@@ -347,3 +347,12 @@ The `analyze_canonical_symmetry_space` routine searches a bounded polynomial fam
 The audit reports the relative commutator residual, the conservation-rate residual dG/dt = grad(G)·f, and phase-space divergence. It marks a Noether-style link only when all three diagnostics meet their separate tolerances. A harmonic oscillator is the positive synthetic benchmark; a damped oscillator is a negative control because its nonzero divergence prevents the Noether-link flag even if a candidate happens to look approximately symmetric.
 
 This is deliberately called a Noether-style numerical consistency check, not a general Noether theorem prover. The routine assumes two canonical coordinates, searches only polynomial generators of bounded degree, uses finite-difference Jacobians for the learned vector field, and tests a finite region. A passing result is not proof of a global symmetry, a unique conserved quantity, or a real-world physical law.
+
+
+### Derivative uncertainty for sampled trajectories
+
+The `aurora.discovery.noisy_data.estimate_derivatives_with_uncertainty` helper estimates each state derivative with a local polynomial least-squares fit and returns a conditional standard error for every sample and state channel. `differentiate_trajectories_with_uncertainty` applies the estimator independently to each trajectory before concatenation, so a local window never crosses an experimental-trajectory boundary.
+
+The uncertainty is computed from the local residual variance and the derivative-coefficient covariance of the least-squares design. At least one residual degree of freedom is required. It is conditional on the selected window, polynomial degree, uniform sampling interval, and independent homoscedastic measurement errors. It does not account for smoothing bias, hyperparameter selection, correlated noise, irregular sampling, hidden states, or uncertainty in the physical measurement process. Treat it as a diagnostic estimate, not a calibrated confidence interval.
+
+This is a derivative-estimation primitive; it is not yet an end-to-end real-data ODE discovery workflow. Real time-series discovery still requires explicit time/state/group metadata, group-disjoint trajectory splits, unit checks, validation-only model selection, and final held-out trajectory rollout evaluation.
