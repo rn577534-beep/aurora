@@ -654,13 +654,19 @@ def discover_coupled_expression_basis(
         evaluate_expression(tree, validation_states) for tree in valid
     ])
 
-    target_scales = np.sqrt(np.average(
-        np.square(validation_targets - np.average(
-            validation_targets, axis=0, weights=None
-        )),
-        axis=0,
-        weights=None,
-    ))
+    target_scales = np.asarray([
+        np.sqrt(np.average(
+            np.square(
+                validation_targets[:, output_index]
+                - np.average(
+                    validation_targets[:, output_index],
+                    weights=validation_weights[:, output_index],
+                )
+            ),
+            weights=validation_weights[:, output_index],
+        ))
+        for output_index in range(validation_targets.shape[1])
+    ])
     target_scales = np.maximum(target_scales, 1e-12)
 
     def fit_support(support: tuple[int, ...]):
