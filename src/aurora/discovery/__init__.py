@@ -18,8 +18,13 @@ from aurora.discovery.expression_tree import (
 )
 from aurora.discovery.timeseries import TimeSeriesDiscoveryReport, run_timeseries_ode_discovery
 from aurora.discovery.frozen_model import (
-    evaluate_frozen_model, freeze_timeseries_report, load_frozen_model,
-    validate_frozen_model, write_frozen_model,
+    audit_frozen_model_dataset_independence,
+    evaluate_frozen_model,
+    evaluate_frozen_model_on_independent_data,
+    freeze_timeseries_report,
+    load_frozen_model,
+    validate_frozen_model,
+    write_frozen_model,
 )
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
@@ -36,7 +41,9 @@ __all__ = [
     "TreeFit",
     "TreeTrial",
     "TimeSeriesDiscoveryReport",
-    "audit_frozen_model_dataset_independence",\n    "evaluate_frozen_model",\n    "evaluate_frozen_model_on_independent_data",
+    "audit_frozen_model_dataset_independence",
+    "evaluate_frozen_model",
+    "evaluate_frozen_model_on_independent_data",
     "freeze_timeseries_report",
     "load_frozen_model",
     "validate_frozen_model",
