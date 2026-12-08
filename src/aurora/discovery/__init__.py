@@ -1,5 +1,6 @@
 """Scientific model-discovery algorithms."""
 
+from aurora.discovery.candidate_generation import generate_frozen_model_candidates
 from aurora.discovery.expression_tree import (
     CoupledExpressionBasisFit,
     Expression,
@@ -25,7 +26,6 @@ from aurora.discovery.frozen_model import (
     validate_frozen_model,
     write_frozen_model,
 )
-from aurora.discovery.candidate_generation import generate_frozen_model_candidates
 from aurora.discovery.model_competition import compare_frozen_model_family
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
