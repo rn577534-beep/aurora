@@ -176,6 +176,8 @@ def freeze_timeseries_report(
             "joint_validation_score": float(report.joint_validation_score),
             "candidate_feature_count": int(report.candidate_feature_count),
             "derivative_method": report.derivative_method,
+            "split_seed": int(report.split_seed),
+            "search_configuration": dict(report.search_configuration),
         },
     }
     encoded = _canonical_json(payload)
@@ -220,11 +222,16 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
         raise ValueError("invalid frozen model time metadata")
     discovery = payload["discovery"]
     if (not isinstance(discovery, dict) or set(discovery) != {
-            "selection_rule", "joint_validation_score", "candidate_feature_count", "derivative_method"
+            "selection_rule", "joint_validation_score", "candidate_feature_count",
+            "derivative_method", "split_seed", "search_configuration"
         } or not isinstance(discovery["selection_rule"], str)
         or not isinstance(discovery["derivative_method"], str)
         or type(discovery["candidate_feature_count"]) is not int
         or discovery["candidate_feature_count"] < 1
+        or type(discovery["split_seed"]) is not int
+        or not isinstance(discovery["search_configuration"], dict)
+        or set(discovery["search_configuration"]) != {\n            "window", "polynomial_degree", "max_candidates", "max_depth", "max_nodes"\n        }
+        or any(type(value) is not int or value < 1\n               for value in discovery["search_configuration"].values())
         or type(discovery["joint_validation_score"]) not in (int, float)
         or not math.isfinite(discovery["joint_validation_score"])):
         raise ValueError("invalid frozen model discovery metadata")
