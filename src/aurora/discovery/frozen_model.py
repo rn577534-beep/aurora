@@ -372,10 +372,10 @@ def evaluate_frozen_model_on_independent_data(
     if audit.status == "dependent_or_overlapping" or audit.reasons:
         raise ValueError("target dataset has blocking provenance or sample-overlap findings")
 
+    from aurora.datasets.manifest import verify_dataset_manifest
     from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
     from aurora.discovery.timeseries import _load_trajectory_table
     from aurora.units import get_unit, normalize_to_si
-    from aurora.datasets.manifest import verify_dataset_manifest
 
     target_integrity = verify_dataset_manifest(target_manifest_path, target_csv_path)
     target_manifest_sha256 = hashlib.sha256(
