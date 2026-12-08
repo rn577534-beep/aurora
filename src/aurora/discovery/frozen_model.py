@@ -202,14 +202,32 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
         r"[0-9a-f]{64}", payload["fingerprint"]
     ) or _fingerprint(payload) != payload["fingerprint"]:
         raise ValueError("frozen model fingerprint mismatch (artifact modified or corrupted)")
+    if not isinstance(payload["algorithm_version"], str) or not payload["algorithm_version"].strip():
+        raise ValueError("invalid frozen model algorithm version")
     source = payload["source"]
     if not isinstance(source, dict) or set(source) != {
         "dataset_id", "manifest_sha256", "data_sha256", "split_sha256"
     }:
         raise ValueError("invalid frozen model source metadata")
+    if not isinstance(source["dataset_id"], str) or not source["dataset_id"].strip():
+        raise ValueError("invalid frozen model source dataset ID")
     for key in ("manifest_sha256", "data_sha256", "split_sha256"):
         if not isinstance(source[key], str) or not re.fullmatch(r"[0-9a-f]{64}", source[key]):
             raise ValueError("invalid frozen model source digest")
+    time = payload["time"]
+    if (not isinstance(time, dict) or set(time) != {"quantity", "unit"}
+            or any(not isinstance(item, str) or not item for item in time.values())):
+        raise ValueError("invalid frozen model time metadata")
+    discovery = payload["discovery"]
+    if (not isinstance(discovery, dict) or set(discovery) != {
+            "selection_rule", "joint_validation_score", "candidate_feature_count", "derivative_method"
+        } or not isinstance(discovery["selection_rule"], str)
+        or not isinstance(discovery["derivative_method"], str)
+        or type(discovery["candidate_feature_count"]) is not int
+        or discovery["candidate_feature_count"] < 1
+        or type(discovery["joint_validation_score"]) not in (int, float)
+        or not math.isfinite(discovery["joint_validation_score"])):
+        raise ValueError("invalid frozen model discovery metadata")
     states = payload["states"]
     equations = payload["equations"]
     if not isinstance(states, list) or not 1 <= len(states) <= MAX_STATES:
@@ -217,11 +235,12 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
     if not isinstance(equations, list) or len(equations) != len(states):
         raise ValueError("frozen model equation count does not match state count")
     for state, equation in zip(states, equations, strict=True):
-        if not isinstance(state, dict) or set(state) != {"quantity", "unit", "dimension"}:
+        if (not isinstance(state, dict) or set(state) != {"quantity", "unit", "dimension"}
+                or any(not isinstance(item, str) or not item for item in state.values())):
             raise ValueError("invalid frozen state metadata")
-        if not isinstance(equation, dict) or set(equation) != {
+        if (not isinstance(equation, dict) or set(equation) != {
             "state_quantity", "features", "coefficients", "coefficient_dimensions"
-        }:
+        } or equation["state_quantity"] != state["quantity"]):
             raise ValueError("invalid frozen equation schema")
         features, coefficients, dimensions = (
             equation["features"], equation["coefficients"], equation["coefficient_dimensions"]
@@ -269,7 +288,7 @@ def evaluate_frozen_model(
     """Replay the frozen vector field without fitting or changing coefficients."""
     model = validate_frozen_model(payload)
     values = np.asarray(states, dtype=float)
-    if values.ndim != 2 or values.shape[1] != len(model["states"]):
+    if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] != len(model["states"]):
         raise ValueError("replay states do not match the frozen model schema")
     if not np.isfinite(values).all():
         raise ValueError("replay states must be finite")
@@ -331,6 +350,8 @@ def evaluate_frozen_model_on_independent_data(
     model = validate_frozen_model(payload)
     if independence_report.source_dataset_id != model["source"]["dataset_id"]:
         raise ValueError("independence audit source does not match frozen model dataset")
+    if independence_report.status not in {"independence_not_established", "no_declared_overlap_detected"}:
+        raise ValueError("target dataset has an unknown or blocking independence-audit status")
     if independence_report.status == "dependent_or_overlapping" or independence_report.reasons:
         raise ValueError("target dataset has blocking provenance or sample-overlap findings")
     predicted = evaluate_frozen_model(model, states)
