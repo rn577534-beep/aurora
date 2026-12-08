@@ -131,7 +131,8 @@ def run_timeseries_ode_discovery(
     integrity = verify_dataset_manifest(manifest_path, data_path)
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
-    if not isinstance(window, int) or isinstance(window, bool) or window < 3 or window % 2 == 0:
+    if (not isinstance(window, int) or isinstance(window, bool)
+            or not 3 <= window <= 101 or window % 2 == 0):
         raise ValueError("window must be an odd integer of at least 3")
     if (
         not isinstance(polynomial_degree, int) or isinstance(polynomial_degree, bool)
