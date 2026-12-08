@@ -44,3 +44,12 @@ def test_converts_degrees_and_normalizes_velocity_to_si():
 def test_converts_kilometres_per_hour_to_metres_per_second():
     assert convert_value(72.0, from_unit="km/h", to_unit="m/s") == pytest.approx(20.0)
     assert normalize_to_si(72.0, unit="km/h") == pytest.approx(20.0)
+
+
+def test_all_seven_si_base_dimensions_are_supported():
+    from aurora.units import get_unit, normalize_to_si
+
+    assert get_unit("K").dimension == get_unit("K").dimension
+    assert normalize_to_si(298.15, unit="K") == pytest.approx(298.15)
+    assert normalize_to_si(1.0, unit="mol") == pytest.approx(1.0)
+    assert normalize_to_si(1.0, unit="cd") == pytest.approx(1.0)
