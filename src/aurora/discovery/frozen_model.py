@@ -400,6 +400,18 @@ def evaluate_frozen_model_on_independent_data(
         if repr(get_unit(units[index]).dimension.exponents) != state["dimension"]:
             raise ValueError("target state dimension does not match frozen model")
 
+    uncertainty_columns = manifest.get("measurement_uncertainty_columns", {})
+    uncertainty_indices: list[int | None] = []
+    for state_index, state in zip(state_indices, model["states"], strict=True):
+        column_name = uncertainty_columns.get(state["quantity"])
+        if column_name is None:
+            uncertainty_indices.append(None)
+            continue
+        uncertainty_index = names.index(column_name)
+        if get_unit(units[uncertainty_index]).dimension != get_unit(units[state_index]).dimension:
+            raise ValueError("measurement uncertainty units must match their state quantity")
+        uncertainty_indices.append(uncertainty_index)
+
     group_columns = tuple(
         name for name, role in zip(names, roles, strict=True) if role == "group"
     )
@@ -417,7 +429,7 @@ def evaluate_frozen_model_on_independent_data(
     config = model["discovery"]["search_configuration"]
     state_parts: list[np.ndarray] = []
     derivative_parts: list[np.ndarray] = []
-    rollout_trajectories: list[tuple[np.ndarray, np.ndarray]] = []
+    rollout_trajectories: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
     for group_rows in groups.values():
         ordered = sorted(group_rows, key=lambda row: float(row[names[time_index]]))
         times = np.asarray(normalize_to_si(
@@ -441,7 +453,22 @@ def evaluate_frozen_model_on_independent_data(
         )
         state_parts.append(states)
         derivative_parts.append(derivatives)
-        rollout_trajectories.append((times, states))
+        sigma_columns = []
+        for uncertainty_index, state_index in zip(uncertainty_indices, state_indices, strict=True):
+            if uncertainty_index is None:
+                sigma_columns.append(np.full(len(ordered), np.nan))
+                continue
+            raw_sigma = np.asarray(
+                [float(row[names[uncertainty_index]]) for row in ordered], dtype=float
+            )
+            sigma = np.asarray(
+                normalize_to_si(raw_sigma, unit=units[uncertainty_index]), dtype=float
+            )
+            if not np.isfinite(sigma).all() or np.any(sigma <= 0):
+                raise ValueError("measurement standard deviations must be finite and positive")
+            sigma_columns.append(sigma)
+        state_sigma = np.column_stack(sigma_columns)
+        rollout_trajectories.append((times, states, state_sigma))
 
     target_states = np.vstack(state_parts)
     observed_derivatives = np.vstack(derivative_parts)
@@ -470,7 +497,8 @@ def evaluate_frozen_model_on_independent_data(
         return result
 
     rollout_errors = []
-    for times, observed_states in rollout_trajectories:
+    rollout_sigma_parts = []
+    for times, observed_states, state_sigma in rollout_trajectories:
         predicted_states = np.empty_like(observed_states)
         predicted_states[0] = observed_states[0]
         for sample_index in range(1, len(times)):
@@ -486,7 +514,22 @@ def evaluate_frozen_model_on_independent_data(
         if not np.isfinite(predicted_states).all():
             raise FloatingPointError("frozen model external RK4 rollout became non-finite")
         rollout_errors.append(predicted_states[1:] - observed_states[1:])
+        rollout_sigma_parts.append(state_sigma[1:])
     rollout_residual = np.vstack(rollout_errors)
+    measurement_standardized_rmse: dict[str, float] = {}
+    measurement_coverage_95: dict[str, float] = {}
+    if any(index is not None for index in uncertainty_indices):
+        rollout_sigma = np.vstack(rollout_sigma_parts)
+        for state_index, state in enumerate(model["states"]):
+            sigma = rollout_sigma[:, state_index]
+            if np.isfinite(sigma).all():
+                standardized = rollout_residual[:, state_index] / sigma
+                measurement_standardized_rmse[state["quantity"]] = float(
+                    np.sqrt(np.mean(np.square(standardized)))
+                )
+                measurement_coverage_95[state["quantity"]] = float(
+                    np.mean(np.abs(standardized) <= 1.96)
+                )
     return {
         "model_fingerprint": model["fingerprint"],
         "source_dataset_id": model["source"]["dataset_id"],
@@ -499,6 +542,12 @@ def evaluate_frozen_model_on_independent_data(
         "mae_by_state": np.mean(np.abs(residual), axis=0).tolist(),
         "rollout_rmse": float(np.sqrt(np.mean(np.square(rollout_residual)))),
         "rollout_mae": float(np.mean(np.abs(rollout_residual))),
+        "measurement_uncertainty_kind": (
+            "standard_deviation" if any(index is not None for index in uncertainty_indices) else None
+        ),
+        "measurement_standardized_rollout_rmse_by_state": measurement_standardized_rmse,
+        "measurement_95pct_coverage_by_state": measurement_coverage_95,
+        "model_uncertainty_estimated": False,
         "independence_audit_status": audit.status,
         "independent_holdout_verified": bool(audit.safe_for_independent_holdout),
         "independence_warnings": list(audit.warnings),
