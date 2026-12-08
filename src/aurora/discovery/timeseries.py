@@ -16,7 +16,7 @@ from aurora.units import get_unit, normalize_to_si
 from aurora.discovery.expression_tree import (
     CoupledExpressionBasisFit, discover_coupled_expression_basis, evaluate_expression,
 )
-from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty
+from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
 
 
 @dataclass(frozen=True)
@@ -52,6 +52,9 @@ class TimeSeriesDiscoveryReport:
     test_rollout_rmse: float
     test_rollout_mae: float
     sample_interval: float
+    sample_interval_min: float
+    sample_interval_max: float
+    sampling_uniform: bool
     joint_validation_score: float
     candidate_feature_count: int
     derivative_method: str
@@ -208,8 +211,9 @@ def run_timeseries_ode_discovery(
         intervals.extend(steps.tolist())
         trajectories[key] = (np.asarray(ordered, dtype=int), times, states)
     dt = float(np.median(intervals))
-    if not np.allclose(intervals, dt, rtol=1e-6, atol=max(1e-12, abs(dt) * 1e-9)):
-        raise ValueError("all trajectories must use one uniform sampling interval")
+    sampling_uniform = bool(np.allclose(
+        intervals, dt, rtol=1e-6, atol=max(1e-12, abs(dt) * 1e-9)
+    ))
 
     split = split_rows_by_provenance(manifest_path, data_path, seed=seed)
     split_sets = {
@@ -232,11 +236,11 @@ def run_timeseries_ode_discovery(
     for partition in ("train", "validation", "test"):
         state_parts, derivative_parts, uncertainty_parts = [], [], []
         count = 0
-        for key, (_, _, states) in trajectories.items():
+        for key, (_, times, states) in trajectories.items():
             if trajectory_partition[key] != partition:
                 continue
-            derivative, uncertainty = estimate_derivatives_with_uncertainty(
-                states, dt=dt, window=window, polynomial_degree=polynomial_degree
+            derivative, uncertainty = estimate_derivatives_with_uncertainty_at_times(
+                states, times, window=window, polynomial_degree=polynomial_degree
             )
             state_parts.append(states)
             derivative_parts.append(derivative)
@@ -340,13 +344,14 @@ def run_timeseries_ode_discovery(
 
     rollout_errors: list[np.ndarray] = []
     rollout_count = 0
-    for key, (_, _, observed_states) in trajectories.items():
+    for key, (_, times, observed_states) in trajectories.items():
         if trajectory_partition[key] != "test":
             continue
         predicted_states = np.empty_like(observed_states)
         predicted_states[0] = observed_states[0]
         for sample_index in range(1, len(observed_states)):
-            predicted_states[sample_index] = rk4_step(predicted_states[sample_index - 1], dt)
+            step = float(times[sample_index] - times[sample_index - 1])
+            predicted_states[sample_index] = rk4_step(predicted_states[sample_index - 1], step)
         rollout_errors.append(predicted_states[1:] - observed_states[1:])
         rollout_count += 1
     if not rollout_errors:
@@ -383,9 +388,12 @@ def run_timeseries_ode_discovery(
         test_rollout_rmse=rollout_rmse,
         test_rollout_mae=rollout_mae,
         sample_interval=dt,
+        sample_interval_min=float(np.min(intervals)),
+        sample_interval_max=float(np.max(intervals)),
+        sampling_uniform=sampling_uniform,
         joint_validation_score=selected.joint_validation_score,
         candidate_feature_count=selected.candidate_count,
-        derivative_method=f"local polynomial least squares (window={window}, degree={polynomial_degree})",
+        derivative_method=f"local polynomial least squares at actual timestamps (window={window}, degree={polynomial_degree})",
         equations=tuple(results),
         selection_rule="fit all state equations on a shared dimensionally valid feature support with output-specific clipped inverse-variance weights; select the shared support by normalized joint validation error; evaluate test trajectories once",
         limitations=(
@@ -393,7 +401,7 @@ def run_timeseries_ode_discovery(
             "RK4 rollout error is sensitive to sampling interval, derivative noise, and accumulated model error.",
             "Derivative standard errors are conditional local-regression estimates, not calibrated uncertainty intervals.",
             "Only the bounded expression grammar and optimizer in expression_tree.py are searched.",
-            "Uniform sampling and a common time interval across trajectories are required.",
+            "Irregular sampling is supported through local polynomial fits at actual timestamps; very sparse or ill-conditioned time windows are rejected.",
             "Group-disjoint splitting cannot prove independent data collection or laboratory replication.",
             "Values are normalized to coherent SI units before fitting; only the explicit unit vocabulary in aurora.units is accepted.",
             "Uncertainty weights use conditional local-regression standard errors with a robust floor and clipping; they do not correct derivative bias or correlated errors.",
