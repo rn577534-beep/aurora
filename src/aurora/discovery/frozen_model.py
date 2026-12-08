@@ -188,8 +188,11 @@ def freeze_timeseries_report(
 
 def validate_frozen_model(payload: Any) -> dict[str, Any]:
     """Validate schema, bounds, expression trees and artifact fingerprint."""
-    if not isinstance(payload, dict) or payload.get("schema_version") != SCHEMA_VERSION:
+    if (not isinstance(payload, dict) or type(payload.get("schema_version")) is not int
+            or payload.get("schema_version") != SCHEMA_VERSION):
         raise ValueError("unsupported frozen model schema")
+    if len(_canonical_json(payload)) > MAX_ARTIFACT_BYTES + 256:
+        raise ValueError("frozen model artifact exceeds size limit")
     if set(payload) != {
         "schema_version", "algorithm_version", "source", "time", "states",
         "equations", "discovery", "fingerprint",
@@ -228,7 +231,13 @@ def validate_frozen_model(payload: Any) -> dict[str, Any]:
                 or not isinstance(dimensions, list) or len(dimensions) != len(features)):
             raise ValueError("frozen equation feature/coefficient schema is misaligned")
         for feature in features:
-            _decode_expression(feature)
+            tree = _decode_expression(feature)
+            stack = [tree]
+            while stack:
+                node = stack.pop()
+                if node.op == "variable" and (node.index is None or node.index >= len(states)):
+                    raise ValueError("frozen expression references an unavailable state variable")
+                stack.extend(node.children)
         if any(type(value) not in (int, float) or not math.isfinite(value)
                for value in coefficients):
             raise ValueError("frozen coefficients must be finite numbers")
@@ -276,3 +285,70 @@ def evaluate_frozen_model(
             raise FloatingPointError("frozen model replay became non-finite")
         columns.append(prediction)
     return np.column_stack(columns)
+
+
+def audit_frozen_model_dataset_independence(
+    payload: dict[str, Any],
+    source_manifest_path: str | Path,
+    source_csv_path: str | Path,
+    target_manifest_path: str | Path,
+    target_csv_path: str | Path,
+):
+    """Audit a candidate external dataset against the model's exact source files.
+
+    A clean metadata audit is not proof of independent collection. The returned
+    report deliberately preserves that uncertainty.
+    """
+    model = validate_frozen_model(payload)
+    from aurora.datasets.independence import audit_dataset_independence
+    from aurora.datasets.manifest import verify_dataset_manifest
+
+    source_integrity = verify_dataset_manifest(source_manifest_path, source_csv_path)
+    if not source_integrity.verified:
+        raise ValueError("frozen model source files failed integrity verification")
+    manifest_digest = hashlib.sha256(
+        Path(source_manifest_path).read_bytes()
+    ).hexdigest()
+    if (manifest_digest != model["source"]["manifest_sha256"]
+            or source_integrity.actual_sha256 != model["source"]["data_sha256"]):
+        raise ValueError("provided source files do not match the frozen model provenance")
+    return audit_dataset_independence(
+        source_manifest_path, source_csv_path, target_manifest_path, target_csv_path
+    )
+
+
+def evaluate_frozen_model_on_independent_data(
+    payload: dict[str, Any],
+    states: NDArray[np.float64],
+    observed_derivatives: NDArray[np.float64],
+    independence_report: Any,
+) -> dict[str, Any]:
+    """Score a frozen model on new observations without refitting.
+
+    Metadata-only independence audits cannot certify independent sampling;
+    this function reports that status explicitly instead of upgrading it.
+    """
+    model = validate_frozen_model(payload)
+    if independence_report.source_dataset_id != model["source"]["dataset_id"]:
+        raise ValueError("independence audit source does not match frozen model dataset")
+    if independence_report.status == "dependent_or_overlapping" or independence_report.reasons:
+        raise ValueError("target dataset has blocking provenance or sample-overlap findings")
+    predicted = evaluate_frozen_model(model, states)
+    observed = np.asarray(observed_derivatives, dtype=float)
+    if observed.shape != predicted.shape or not np.isfinite(observed).all():
+        raise ValueError("observed derivatives must be finite and match replay output shape")
+    residual = predicted - observed
+    return {
+        "model_fingerprint": model["fingerprint"],
+        "source_dataset_id": model["source"]["dataset_id"],
+        "target_dataset_id": independence_report.target_dataset_id,
+        "observations": int(observed.shape[0]),
+        "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
+        "mae_by_state": np.mean(np.abs(residual), axis=0).tolist(),
+        "independence_audit_status": independence_report.status,
+        "independent_holdout_verified": bool(
+            independence_report.safe_for_independent_holdout
+        ),
+        "independence_warnings": list(independence_report.warnings),
+        "refitted": False,
+    }
