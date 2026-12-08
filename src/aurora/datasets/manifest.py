@@ -147,11 +147,12 @@ def _read_manifest(path: Path) -> dict[str, object]:
         }
         if not set(uncertainty_columns).issubset(feature_quantities):
             raise ValueError("measurement uncertainty keys must refer to declared feature quantities")
-        feature_columns = {
-            name for name, role in zip(names, roles, strict=True) if role == "feature"
-        }
-        if feature_columns.intersection(uncertainty_columns.values()):
-            raise ValueError("uncertainty columns cannot also be state feature columns")
+        role_by_name = dict(zip(names, roles, strict=True))
+        if any(
+            role_by_name[column] not in {"metadata", "unknown"}
+            for column in uncertainty_columns.values()
+        ):
+            raise ValueError("measurement uncertainty columns must use metadata or unknown roles")
     elif "measurement_uncertainty_kind" in payload:
         raise ValueError("measurement_uncertainty_kind requires measurement_uncertainty_columns")
     for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
