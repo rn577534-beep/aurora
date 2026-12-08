@@ -457,7 +457,7 @@ def evaluate_frozen_model_on_independent_data(
         state_parts.append(states)
         derivative_parts.append(derivatives)
         sigma_columns = []
-        for uncertainty_index, state_index in zip(uncertainty_indices, state_indices, strict=True):
+        for uncertainty_index in uncertainty_indices:
             if uncertainty_index is None:
                 sigma_columns.append(np.full(len(ordered), np.nan))
                 continue
