@@ -120,3 +120,31 @@ def test_timeseries_discovery_normalizes_declared_units_to_si(tmp_path):
     assert report.state_units == ("m",)
     assert report.sample_interval == pytest.approx(6.0)
 
+
+
+def test_timeseries_discovery_supports_irregular_timestamps(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    rows = []
+    with data.open(newline="", encoding="utf-8") as stream:
+        rows = list(csv.DictReader(stream))
+    for row in rows:
+        index = int(round(float(row["time"]) * 10))
+        time = index * 0.1 + 0.001 * index**2
+        trajectory = int(row["trajectory"].split("-")[1])
+        initial = 0.5 + 0.1 * trajectory
+        row["time"] = f"{time:.12g}"
+        row["state"] = f"{initial * np.exp(-0.4 * time):.16g}"
+    with data.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer.writeheader()
+        writer.writerows(rows)
+    payload = json.loads(manifest.read_text())
+    payload["csv_sha256"] = hashlib.sha256(data.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    report = run_timeseries_ode_discovery(
+        manifest, data, seed=7, window=7, polynomial_degree=3,
+        max_candidates=32,
+    )
+    assert not report.sampling_uniform
+    assert report.sample_interval_min < report.sample_interval_max
+    assert report.test_rollout_trajectories == report.test_trajectories
