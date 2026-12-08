@@ -102,13 +102,17 @@ def _write_shifted_fixture(tmp_path, name, trajectory_offset):
     for trajectory in range(9):
         initial = 0.5 + 0.1 * (trajectory + trajectory_offset)
         for time in np.linspace(0.0, 2.0, 21):
+            state = initial * np.exp(-0.4 * time)
             rows.append({
                 "trajectory": f"traj-{trajectory + trajectory_offset}",
                 "time": f"{time:.12g}",
-                "state": f"{initial * np.exp(-0.4 * time):.16g}",
+                "state": f"{state:.16g}",
+                "state_sigma": f"{0.02 * state:.16g}",
             })
     with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer = csv.DictWriter(
+            stream, fieldnames=["trajectory", "time", "state", "state_sigma"]
+        )
         writer.writeheader()
         writer.writerows(rows)
     manifest = {
@@ -118,10 +122,14 @@ def _write_shifted_fixture(tmp_path, name, trajectory_offset):
         "retrieved_at_utc": "2026-12-08T00:00:00Z",
         "csv_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "row_count": len(rows),
-        "column_names": ["trajectory", "time", "state"],
-        "column_units": ["1", "s", "1"],
-        "column_roles": ["group", "time", "feature"],
-        "column_quantities": ["trajectory_id", "time", "dimensionless_state"],
+        "column_names": ["trajectory", "time", "state", "state_sigma"],
+        "column_units": ["1", "s", "1", "1"],
+        "column_roles": ["group", "time", "feature", "metadata"],
+        "column_quantities": [
+            "trajectory_id", "time", "dimensionless_state", "dimensionless_state_sigma"
+        ],
+        "measurement_uncertainty_columns": {"dimensionless_state": "state_sigma"},
+        "measurement_uncertainty_kind": "standard_deviation",
         "phenomenon": "synthetic software fixture",
         "experimental_unit": "synthetic trajectory",
     }
