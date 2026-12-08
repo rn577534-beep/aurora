@@ -15,7 +15,11 @@ import numpy as np
 
 from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.splitting import split_rows_by_provenance
-from aurora.discovery.expression_tree import TreeFit, evaluate_expression, search_expression_trees
+from aurora.constraints.dimensions import Dimension
+from aurora.constraints.units import parse_unit_dimension
+from aurora.discovery.expression_tree import (
+    ExpressionBasisFit, discover_expression_basis, evaluate_expression,
+)
 from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty
 
 
@@ -23,11 +27,13 @@ from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty
 class StateEquationResult:
     state_quantity: str
     expression: str
-    coefficient_intercept: float
-    coefficient_scale: float
-    validation_rmse: float
+    feature_expressions: tuple[str, ...]
+    coefficients: tuple[float, ...]
+    coefficient_dimensions: tuple[str, ...]
+    validation_weighted_rmse: float
     test_rmse: float
     test_mae: float
+    test_weighted_rmse: float
     mean_test_derivative_se: float
 
 
@@ -40,6 +46,8 @@ class TimeSeriesDiscoveryReport:
     time_quantity: str
     time_unit: str
     state_quantities: tuple[str, ...]
+    state_units: tuple[str, ...]
+    state_dimensions: tuple[str, ...]
     trajectory_group_columns: tuple[str, ...]
     train_trajectories: int
     validation_trajectories: int
@@ -142,6 +150,10 @@ def run_timeseries_ode_discovery(
     state_indices = [i for i, role in enumerate(roles) if role == "feature"]
     state_columns = tuple(names[i] for i in state_indices)
     state_quantities = tuple(quantities[i] for i in state_indices)
+    state_units = tuple(manifest["column_units"][i] for i in state_indices)
+    state_dimensions = tuple(parse_unit_dimension(unit) for unit in state_units)
+    time_dimension = parse_unit_dimension(time_unit)
+    derivative_dimensions = tuple(dimension / time_dimension for dimension in state_dimensions)
     if len(set(state_quantities)) != len(state_quantities):
         raise ValueError("state quantities must be unique")
     group_columns = tuple(name for name, role in zip(names, roles, strict=True) if role == "group")
@@ -210,44 +222,64 @@ def run_timeseries_ode_discovery(
         )
         trajectory_counts[partition] = count
 
-    train_states, train_derivatives, _ = prepared["train"]
-    validation_states, validation_derivatives, _ = prepared["validation"]
+    train_states, train_derivatives, train_uncertainty = prepared["train"]
+    validation_states, validation_derivatives, validation_uncertainty = prepared["validation"]
     test_states, test_derivatives, test_uncertainty = prepared["test"]
+
+    def uncertainty_weights(standard_errors: np.ndarray) -> np.ndarray:
+        positive = standard_errors[np.isfinite(standard_errors) & (standard_errors > 0)]
+        floor = max(float(np.median(positive)) * 0.1, 1e-12) if positive.size else 1e-12
+        raw = 1.0 / np.square(np.maximum(standard_errors, floor))
+        relative = raw / max(float(np.median(raw)), np.finfo(float).tiny)
+        return np.clip(relative, 0.05, 20.0)
+
     results: list[StateEquationResult] = []
-    selected_fits: list[TreeFit] = []
+    selected_fits: list[ExpressionBasisFit] = []
     for state_index, quantity in enumerate(state_quantities):
-        fits = search_expression_trees(
+        train_weights = uncertainty_weights(train_uncertainty[:, state_index])
+        validation_weights = uncertainty_weights(validation_uncertainty[:, state_index])
+        selected = discover_expression_basis(
             train_states,
             train_derivatives[:, state_index],
+            validation_states,
+            validation_derivatives[:, state_index],
+            max_terms=4,
             max_depth=max_depth,
             max_nodes=max_nodes,
             max_candidates=max_candidates,
+            state_dimensions=state_dimensions,
+            target_dimension=derivative_dimensions[state_index],
+            train_weights=train_weights,
+            validation_weights=validation_weights,
         )
-        scored: list[tuple[float, TreeFit]] = []
-        for fit in fits:
-            prediction = fit.intercept + fit.scale * evaluate_expression(
-                fit.feature, validation_states
-            )
-            score = float(np.sqrt(np.mean((validation_derivatives[:, state_index] - prediction) ** 2)))
-            scored.append((score, fit))
-        validation_score, selected = min(
-            scored, key=lambda item: (item[0], item[1].feature.canonical())
+        validation_prediction = sum(
+            coefficient * evaluate_expression(feature, validation_states)
+            for feature, coefficient in zip(selected.features, selected.coefficients, strict=True)
         )
-        test_prediction = selected.intercept + selected.scale * evaluate_expression(
-            selected.feature, test_states
+        test_prediction = sum(
+            coefficient * evaluate_expression(feature, test_states)
+            for feature, coefficient in zip(selected.features, selected.coefficients, strict=True)
         )
         residual = test_derivatives[:, state_index] - test_prediction
-        selected_fits.append(selected)
+        test_weights = uncertainty_weights(test_uncertainty[:, state_index])
         results.append(StateEquationResult(
             state_quantity=quantity,
-            expression=f"{selected.intercept:.12g} + {selected.scale:.12g}*({selected.feature.canonical()})",
-            coefficient_intercept=selected.intercept,
-            coefficient_scale=selected.scale,
-            validation_rmse=validation_score,
+            expression=" + ".join(
+                f"{coefficient:.12g}*({feature.canonical()})"
+                for feature, coefficient in zip(selected.features, selected.coefficients, strict=True)
+            ),
+            feature_expressions=tuple(feature.canonical() for feature in selected.features),
+            coefficients=selected.coefficients,
+            coefficient_dimensions=tuple(
+                repr(dimension.exponents) for dimension in (selected.coefficient_dimensions or ())
+            ),
+            validation_weighted_rmse=selected.validation_rmse,
             test_rmse=float(np.sqrt(np.mean(residual**2))),
             test_mae=float(np.mean(np.abs(residual))),
+            test_weighted_rmse=float(np.sqrt(np.average(residual**2, weights=test_weights))),
             mean_test_derivative_se=float(np.mean(test_uncertainty[:, state_index])),
         ))
+        selected_fits.append(selected)
 
     # Integrate the frozen vector field with RK4. For each held-out trajectory,
     # only its first observed state initializes the solver; subsequent measured
@@ -255,7 +287,10 @@ def run_timeseries_ode_discovery(
     def vector_field(state: np.ndarray) -> np.ndarray:
         matrix = state.reshape(1, -1)
         values = np.asarray([
-            fit.intercept + fit.scale * evaluate_expression(fit.feature, matrix)[0]
+            sum(
+                coefficient * evaluate_expression(feature, matrix)[0]
+                for feature, coefficient in zip(fit.features, fit.coefficients, strict=True)
+            )
             for fit in selected_fits
         ], dtype=float)
         if not np.isfinite(values).all():
@@ -307,6 +342,8 @@ def run_timeseries_ode_discovery(
         time_quantity=time_quantity,
         time_unit=time_unit,
         state_quantities=state_quantities,
+        state_units=state_units,
+        state_dimensions=tuple(repr(item.exponents) for item in state_dimensions),
         trajectory_group_columns=group_columns,
         train_trajectories=trajectory_counts["train"],
         validation_trajectories=trajectory_counts["validation"],
@@ -317,7 +354,7 @@ def run_timeseries_ode_discovery(
         sample_interval=dt,
         derivative_method=f"local polynomial least squares (window={window}, degree={polynomial_degree})",
         equations=tuple(results),
-        selection_rule="fit coefficients on training trajectories; select each state equation on validation trajectories; evaluate test trajectories once",
+        selection_rule="fit dimensionally valid multi-term equations on training trajectories with clipped inverse-variance weights; select by validation weighted RMSE; evaluate test trajectories once",
         limitations=(
             "Held-out rollout uses only each test trajectory's initial state as input; later samples are evaluation targets.",
             "RK4 rollout error is sensitive to sampling interval, derivative noise, and accumulated model error.",
@@ -325,6 +362,7 @@ def run_timeseries_ode_discovery(
             "Only the bounded expression grammar and optimizer in expression_tree.py are searched.",
             "Uniform sampling and a common time interval across trajectories are required.",
             "Group-disjoint splitting cannot prove independent data collection or laboratory replication.",
-            "SI dimensional consistency is not yet enforced for discovered equations.",
+            "Dimensional filtering covers the supported SI unit vocabulary; unsupported unit spellings are rejected.",
+            "Uncertainty weights use conditional local-regression standard errors with a robust floor and clipping; they do not correct derivative bias or correlated errors.",
         ),
     )
