@@ -14,10 +14,11 @@ from aurora.discovery.frozen_model import (
     validate_frozen_model,
     write_frozen_model,
 )
+from aurora.discovery.model_competition import compare_frozen_model_family
 from aurora.discovery.timeseries import run_timeseries_ode_discovery
 
 
-def _discovered_model(tmp_path):
+def _discovered_model(tmp_path, *, max_candidates=32):
     path = tmp_path / "decay.csv"
     rows = []
     for trajectory in range(9):
@@ -52,7 +53,7 @@ def _discovered_model(tmp_path):
     manifest_path = tmp_path / "decay.provenance.json"
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     report = run_timeseries_ode_discovery(
-        manifest_path, path, seed=7, window=7, polynomial_degree=3, max_candidates=32
+        manifest_path, path, seed=7, window=7, polynomial_degree=3, max_candidates=max_candidates
     )
     return report, freeze_timeseries_report(report)
 
@@ -202,4 +203,42 @@ def test_frozen_model_external_evaluation_rejects_uncertainty_unit_mismatch(tmp_
     with pytest.raises(ValueError, match="uncertainty units"):
         evaluate_frozen_model_on_independent_data(
             model, source_manifest, source_csv, manifest_path, csv_path
+        )
+
+
+def test_frozen_model_competition_selects_on_validation_then_audits_once(tmp_path):
+    _, candidate_a = _discovered_model(tmp_path, max_candidates=16)
+    _, candidate_b = _discovered_model(tmp_path, max_candidates=32)
+    source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    validation_manifest, validation_csv = _write_shifted_fixture(tmp_path, "validation", 100)
+    audit_manifest, audit_csv = _write_shifted_fixture(tmp_path, "untouched-audit", 200)
+
+    result = compare_frozen_model_family(
+        [candidate_a, candidate_b],
+        source_manifest, source_csv,
+        validation_manifest, validation_csv,
+        audit_manifest, audit_csv,
+    )
+    assert result["candidate_count"] == 2
+    assert len(result["validation_ranking"]) == 2
+    assert result["selected_model_fingerprint"] == result["validation_ranking"][0]["fingerprint"]
+    assert result["audit_used_for_selection"] is False
+    assert result["independent_holdout_verified"] is False
+    assert result["audit_dataset_id"] == "untouched-audit-dataset"
+    assert result["audit_result"]["refitted"] is False
+    assert result["disagreement_is_calibrated_uncertainty"] is False
+    assert len(result["candidate_prediction_disagreement_rms_by_state"]) == 1
+
+
+def test_frozen_model_competition_requires_distinct_candidates(tmp_path):
+    _, candidate = _discovered_model(tmp_path)
+    source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    validation_manifest, validation_csv = _write_shifted_fixture(tmp_path, "validation", 100)
+    audit_manifest, audit_csv = _write_shifted_fixture(tmp_path, "untouched-audit", 200)
+    with pytest.raises(ValueError, match="unique fingerprints"):
+        compare_frozen_model_family(
+            [candidate, candidate],
+            source_manifest, source_csv,
+            validation_manifest, validation_csv,
+            audit_manifest, audit_csv,
         )
