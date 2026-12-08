@@ -54,11 +54,13 @@ def test_timeseries_discovery_uses_group_disjoint_trajectories(tmp_path):
     assert report.time_quantity == "time"
     assert report.sample_interval == pytest.approx(0.1)
     assert len(report.equations) == 1
+    assert report.test_rollout_trajectories == report.test_trajectories
+    assert np.isfinite([report.test_rollout_rmse, report.test_rollout_mae]).all()
     equation = report.equations[0]
     assert np.isfinite([equation.validation_rmse, equation.test_rmse,
                         equation.test_mae, equation.mean_test_derivative_se]).all()
     assert "training trajectories" in report.selection_rule
-    assert any("not integrated" in limitation for limitation in report.limitations)
+    assert any("initial state as input" in limitation for limitation in report.limitations)
 
 
 def test_timeseries_discovery_rejects_missing_trajectory_groups(tmp_path):
@@ -67,4 +69,14 @@ def test_timeseries_discovery_rejects_missing_trajectory_groups(tmp_path):
     payload["column_roles"][0] = "identifier"
     manifest.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ValueError, match="trajectory group"):
+        run_timeseries_ode_discovery(manifest, data)
+
+
+def test_timeseries_discovery_rejects_manifest_header_mismatch(tmp_path):
+    manifest, data = _write_fixture(tmp_path)
+    payload = json.loads(manifest.read_text())
+    payload["column_names"][2] = "renamed_state"
+    manifest.write_text(json.dumps(payload), encoding="utf-8")
+    # Integrity verification must reject the altered manifest before parsing.
+    with pytest.raises(ValueError, match="integrity verification failed"):
         run_timeseries_ode_discovery(manifest, data)
