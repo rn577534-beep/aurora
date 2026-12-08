@@ -381,7 +381,11 @@ def run_timeseries_ode_discovery(
         data_sha256=integrity.actual_sha256,
         split_sha256=split_hash,
         split_seed=seed,
-        search_configuration=(\n            ("window", window), ("polynomial_degree", polynomial_degree),\n            ("max_candidates", max_candidates), ("max_depth", max_depth),\n            ("max_nodes", max_nodes),\n        ),
+        search_configuration=(
+            ("window", window), ("polynomial_degree", polynomial_degree),
+            ("max_candidates", max_candidates), ("max_depth", max_depth),
+            ("max_nodes", max_nodes),
+        ),
         time_quantity=time_quantity,
         time_unit=time_unit,
         state_quantities=state_quantities,
