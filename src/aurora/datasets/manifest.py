@@ -121,6 +121,39 @@ def _read_manifest(path: Path) -> dict[str, object]:
             or len(set(upstream_ids)) != len(upstream_ids)
         ):
             raise ValueError("manifest upstream_source_ids must be a unique list of non-empty strings")
+    uncertainty_columns = payload.get("measurement_uncertainty_columns")
+    if uncertainty_columns is not None:
+        if (
+            not isinstance(uncertainty_columns, dict) or not uncertainty_columns
+            or any(
+                not isinstance(quantity, str) or not quantity.strip()
+                or not isinstance(column, str) or column not in names
+                for quantity, column in uncertainty_columns.items()
+            )
+            or len(set(uncertainty_columns.values())) != len(uncertainty_columns)
+        ):
+            raise ValueError(
+                "measurement_uncertainty_columns must map state quantities to distinct declared columns"
+            )
+        if payload.get("measurement_uncertainty_kind") != "standard_deviation":
+            raise ValueError(
+                "measurement_uncertainty_kind must be 'standard_deviation' when uncertainty columns are declared"
+            )
+        if quantities is None or roles is None:
+            raise ValueError("measurement uncertainties require semantic column metadata")
+        feature_quantities = {
+            quantity for quantity, role in zip(quantities, roles, strict=True)
+            if role == "feature"
+        }
+        if not set(uncertainty_columns).issubset(feature_quantities):
+            raise ValueError("measurement uncertainty keys must refer to declared feature quantities")
+        feature_columns = {
+            name for name, role in zip(names, roles, strict=True) if role == "feature"
+        }
+        if feature_columns.intersection(uncertainty_columns.values()):
+            raise ValueError("uncertainty columns cannot also be state feature columns")
+    elif "measurement_uncertainty_kind" in payload:
+        raise ValueError("measurement_uncertainty_kind requires measurement_uncertainty_columns")
     for key in ("archive_sha256", "workbook_sha256", "extracted_data_sha256"):
         if key in payload and not _is_sha256(payload[key]):
             raise ValueError(f"manifest {key} must be a 64-character hexadecimal digest")
