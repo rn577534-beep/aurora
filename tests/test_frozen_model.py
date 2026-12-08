@@ -128,7 +128,7 @@ def _write_shifted_fixture(tmp_path, name, trajectory_offset):
 def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     _, model = _discovered_model(tmp_path)
     source_manifest, source_csv = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
-    target_manifest, target_csv = _write_shifted_fixture(tmp_path, "shifted", 10)
+    target_manifest, target_csv = _write_shifted_fixture(tmp_path, "shifted", 100)
     audit = audit_frozen_model_dataset_independence(
         model, source_manifest, source_csv, target_manifest, target_csv
     )
