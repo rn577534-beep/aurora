@@ -34,6 +34,11 @@ class DatasetIntegrityReport:
     errors: tuple[str, ...]
 
     @property
+    def data_sha256(self) -> str:
+        """Compatibility alias for the verified CSV content digest."""
+        return self.actual_sha256
+
+    @property
     def verified(self) -> bool:
         return not self.errors and all(passed for _, passed in self.checks)
 
