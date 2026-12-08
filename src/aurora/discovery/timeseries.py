@@ -13,7 +13,7 @@ from aurora.constraints.dimensions import Dimension
 from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.splitting import split_rows_by_provenance
 from aurora.discovery.expression_tree import (
-    CoupledExpressionBasisFit, discover_coupled_expression_basis, evaluate_expression,
+    discover_coupled_expression_basis, evaluate_expression,
 )
 from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
 from aurora.units import get_unit, normalize_to_si
