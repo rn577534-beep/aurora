@@ -250,7 +250,7 @@ def write_frozen_model(path: str | Path, payload: dict[str, Any]) -> str:
     """Validate and write a canonical JSON artifact; return its fingerprint."""
     model = validate_frozen_model(payload)
     destination = Path(path)
-    destination.write_bytes(_canonical_json(model) + b"\\n")
+    destination.write_bytes(_canonical_json(model) + b"\n")
     return model["fingerprint"]
 
 
