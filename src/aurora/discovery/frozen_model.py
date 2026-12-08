@@ -372,6 +372,7 @@ def evaluate_frozen_model_on_independent_data(
     if audit.status == "dependent_or_overlapping" or audit.reasons:
         raise ValueError("target dataset has blocking provenance or sample-overlap findings")
 
+    from aurora.datasets.evidence import audit_experimental_evidence
     from aurora.datasets.manifest import verify_dataset_manifest
     from aurora.discovery.noisy_data import estimate_derivatives_with_uncertainty_at_times
     from aurora.discovery.timeseries import _load_trajectory_table
@@ -381,6 +382,8 @@ def evaluate_frozen_model_on_independent_data(
     target_manifest_sha256 = hashlib.sha256(
         Path(target_manifest_path).read_bytes()
     ).hexdigest()
+    source_evidence = audit_experimental_evidence(source_manifest_path, source_csv_path)
+    target_evidence = audit_experimental_evidence(target_manifest_path, target_csv_path)
     manifest, rows = _load_trajectory_table(target_manifest_path, target_csv_path)
     names = manifest["column_names"]
     roles = manifest["column_roles"]
@@ -536,6 +539,8 @@ def evaluate_frozen_model_on_independent_data(
         "target_dataset_id": audit.target_dataset_id,
         "target_manifest_sha256": target_manifest_sha256,
         "target_data_sha256": target_integrity.actual_sha256,
+        "source_evidence_readiness": source_evidence.to_dict(),
+        "target_evidence_readiness": target_evidence.to_dict(),
         "observations": int(target_states.shape[0]),
         "trajectories": len(groups),
         "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
