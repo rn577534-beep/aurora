@@ -395,11 +395,5 @@ Frozen external replay now includes source and target evidence-readiness reports
 An external replay can be run with:
 
 ```bash
-python scripts/evaluate_frozen_model.py \\
-  --model artifacts/frozen-vector-field.json \\
-  --source-manifest data/source.provenance.json \\
-  --source-csv data/source.csv \\
-  --target-manifest data/new-experiment.provenance.json \\
-  --target-csv data/new-experiment.csv \\
-  --output artifacts/external-replay.json
+python scripts/evaluate_frozen_model.py --model artifacts/frozen-vector-field.json --source-manifest data/source.provenance.json --source-csv data/source.csv --target-manifest data/new-experiment.provenance.json --target-csv data/new-experiment.csv --output artifacts/external-replay.json
 ```
