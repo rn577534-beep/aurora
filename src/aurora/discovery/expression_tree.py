@@ -356,6 +356,8 @@ def discover_expression_basis(
     state_dimensions: tuple[Dimension, ...] | None = None,
     target_dimension: Dimension | None = None,
     priority_features: tuple[Expression, ...] = (),
+    train_weights: NDArray[np.float64] | None = None,
+    validation_weights: NDArray[np.float64] | None = None,
 ) -> ExpressionBasisFit:
     """Discover a sparse sum of expression trees using train/validation only.
 
@@ -378,6 +380,21 @@ def discover_expression_basis(
 
     if (train_states.shape[0] + validation_states.shape[0]) * max_candidates > 2_000_000:
         raise ValueError("expression-basis matrix budget exceeded (2,000,000 elements)")
+    if train_weights is None:
+        train_weights = np.ones(train_target.shape, dtype=float)
+    if validation_weights is None:
+        validation_weights = np.ones(validation_target.shape, dtype=float)
+    if (
+        train_weights.shape != train_target.shape
+        or validation_weights.shape != validation_target.shape
+        or not np.isfinite(train_weights).all()
+        or not np.isfinite(validation_weights).all()
+        or np.any(train_weights <= 0) or np.any(validation_weights <= 0)
+    ):
+        raise ValueError("sample weights must be finite, positive, and aligned with targets")
+    train_weights = train_weights / np.mean(train_weights)
+    validation_weights = validation_weights / np.mean(validation_weights)
+
     if (state_dimensions is None) != (target_dimension is None):
         raise ValueError("state_dimensions and target_dimension must be supplied together")
     if state_dimensions is not None and len(state_dimensions) != train_states.shape[1]:
@@ -452,16 +469,23 @@ def discover_expression_basis(
             residual = train_target.copy()
             if selected:
                 current = train_matrix[:, selected]
-                current_coefficients = np.linalg.lstsq(current, train_target, rcond=None)[0]
+                root_weights = np.sqrt(train_weights)
+                current_coefficients = np.linalg.lstsq(
+                    current * root_weights[:, None], train_target * root_weights, rcond=None
+                )[0]
                 residual -= current @ current_coefficients
 
             available = [index for index in range(len(trees)) if index not in selected]
             ranked: list[tuple[float, int]] = []
             for index in available:
                 column = train_matrix[:, index]
-                denominator = float(np.linalg.norm(column) * np.linalg.norm(residual))
+                weighted_column = column * np.sqrt(train_weights)
+                weighted_residual = residual * np.sqrt(train_weights)
+                denominator = float(
+                    np.linalg.norm(weighted_column) * np.linalg.norm(weighted_residual)
+                )
                 correlation = (
-                    abs(float(column @ residual)) / denominator
+                    abs(float(weighted_column @ weighted_residual)) / denominator
                     if denominator > 1e-14 else 0.0
                 )
                 ranked.append((correlation, index))
@@ -469,11 +493,16 @@ def discover_expression_basis(
             for _, next_index in ranked[:expansion_width]:
                 proposal = tuple(sorted((*selected, next_index)))
                 design = train_matrix[:, proposal]
-                coefficients = np.linalg.lstsq(design, train_target, rcond=None)[0]
+                root_weights = np.sqrt(train_weights)
+                coefficients = np.linalg.lstsq(
+                    design * root_weights[:, None], train_target * root_weights, rcond=None
+                )[0]
                 train_error = train_target - design @ coefficients
                 validation_error = validation_target - validation_matrix[:, proposal] @ coefficients
-                train_rmse = float(np.sqrt(np.mean(np.square(train_error))))
-                validation_rmse = float(np.sqrt(np.mean(np.square(validation_error))))
+                train_rmse = float(np.sqrt(np.average(np.square(train_error), weights=train_weights)))
+                validation_rmse = float(np.sqrt(
+                    np.average(np.square(validation_error), weights=validation_weights)
+                ))
                 expanded[proposal] = (validation_rmse, train_rmse, coefficients.copy())
                 snapshot = (validation_rmse, train_rmse, proposal, coefficients.copy())
                 if best is None or (snapshot[0], len(snapshot[2]), snapshot[2]) < (
