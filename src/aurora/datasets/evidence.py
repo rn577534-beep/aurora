@@ -6,12 +6,15 @@ or establish that a scientific claim is true.
 """
 from __future__ import annotations
 
+import csv
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 from aurora.datasets.manifest import verify_dataset_manifest
+from aurora.units import get_unit
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,7 @@ class ExperimentalEvidenceAudit:
     integrity_verified: bool
     metadata_complete: bool
     measurement_uncertainty_complete: bool
+    measurement_uncertainty_values_valid: bool
     ready_for_uncertainty_aware_validation: bool
     independence_proven: bool
     scientific_validity_verified: bool
@@ -91,16 +95,52 @@ def audit_experimental_evidence(
         and manifest.get("measurement_uncertainty_kind") == "standard_deviation"
         and set(uncertainty_quantities) == set(state_quantities)
     )
+    uncertainty_values_valid = False
+    if uncertainty_complete and semantic_ready:
+        state_columns = {
+            quantity: name for name, role, quantity in zip(names, roles, quantities, strict=True)
+            if role == "feature"
+        }
+        unit_by_name = dict(zip(names, manifest["column_units"], strict=True))
+        try:
+            for quantity, sigma_column in uncertainty_columns.items():
+                if get_unit(unit_by_name[sigma_column]).dimension != get_unit(
+                    unit_by_name[state_columns[quantity]]
+                ).dimension:
+                    raise ValueError("measurement uncertainty dimension mismatch")
+            with Path(data_path).open("r", encoding="utf-8-sig", newline="") as stream:
+                reader = csv.DictReader(stream)
+                uncertainty_values_valid = True
+                for row in reader:
+                    for sigma_column in uncertainty_columns.values():
+                        sigma = float(row[sigma_column])
+                        if not math.isfinite(sigma) or sigma <= 0:
+                            uncertainty_values_valid = False
+                            break
+                    if not uncertainty_values_valid:
+                        break
+        except (KeyError, TypeError, ValueError, OSError):
+            uncertainty_values_valid = False
     return ExperimentalEvidenceAudit(
         dataset_id=integrity.dataset_id,
         integrity_verified=integrity.verified,
         metadata_complete=metadata_complete,
         measurement_uncertainty_complete=uncertainty_complete,
-        ready_for_uncertainty_aware_validation=metadata_complete and uncertainty_complete,
+        measurement_uncertainty_values_valid=uncertainty_values_valid,
+        ready_for_uncertainty_aware_validation=(
+            metadata_complete and uncertainty_complete and uncertainty_values_valid
+        ),
         independence_proven=False,
         scientific_validity_verified=False,
         state_quantities=state_quantities,
         uncertainty_quantities=uncertainty_quantities,
-        checks=checks + (("all_state_measurement_uncertainties_declared", uncertainty_complete),),
-        missing_requirements=missing + (() if uncertainty_complete else ("all_state_measurement_uncertainties_declared",)),
+        checks=checks + (
+            ("all_state_measurement_uncertainties_declared", uncertainty_complete),
+            ("measurement_uncertainty_values_valid", uncertainty_values_valid),
+        ),
+        missing_requirements=(
+            missing
+            + (() if uncertainty_complete else ("all_state_measurement_uncertainties_declared",))
+            + (() if uncertainty_values_valid else ("measurement_uncertainty_values_valid",))
+        ),
     )
