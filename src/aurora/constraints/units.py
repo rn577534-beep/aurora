@@ -27,8 +27,6 @@ _M = Dimension.base("mass")
 _L = Dimension.base("length")
 _T = Dimension.base("time")
 _I = Dimension.base("current")
-_TEMP = Dimension.base("temperature")
-_N = Dimension.base("amount")
 _J = Dimension.base("luminosity")
 _BASE.update({
     "Hz": Dimension.dimensionless() / _T,
