@@ -17,6 +17,10 @@ from aurora.discovery.expression_tree import (
     search_expression_trees,
 )
 from aurora.discovery.timeseries import TimeSeriesDiscoveryReport, run_timeseries_ode_discovery
+from aurora.discovery.frozen_model import (
+    evaluate_frozen_model, freeze_timeseries_report, load_frozen_model,
+    validate_frozen_model, write_frozen_model,
+)
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
 from aurora.discovery.pysr import PySRDiscovery
@@ -32,6 +36,11 @@ __all__ = [
     "TreeFit",
     "TreeTrial",
     "TimeSeriesDiscoveryReport",
+    "evaluate_frozen_model",
+    "freeze_timeseries_report",
+    "load_frozen_model",
+    "validate_frozen_model",
+    "write_frozen_model",
     "run_timeseries_ode_discovery",
     "discover_expression_basis",
     "discover_coupled_expression_basis",
