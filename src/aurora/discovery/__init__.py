@@ -25,6 +25,7 @@ from aurora.discovery.frozen_model import (
     validate_frozen_model,
     write_frozen_model,
 )
+from aurora.discovery.model_competition import compare_frozen_model_family
 from aurora.discovery.polynomial import SparsePolynomialDiscovery
 from aurora.discovery.pysindy import PySINDyDiscovery
 from aurora.discovery.pysr import PySRDiscovery
@@ -42,6 +43,7 @@ __all__ = [
     "TreeTrial",
     "TimeSeriesDiscoveryReport",
     "audit_frozen_model_dataset_independence",
+    "compare_frozen_model_family",
     "evaluate_frozen_model",
     "evaluate_frozen_model_on_independent_data",
     "freeze_timeseries_report",
