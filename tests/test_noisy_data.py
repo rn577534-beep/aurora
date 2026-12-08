@@ -6,6 +6,7 @@ from aurora.discovery.noisy_data import (
     differentiate_trajectories,
     estimate_derivatives,
     estimate_derivatives_with_uncertainty,
+    estimate_derivatives_with_uncertainty_at_times,
     differentiate_trajectories_with_uncertainty,
 )
 
@@ -74,3 +75,14 @@ def test_derivative_uncertainty_requires_residual_degrees_of_freedom():
         estimate_derivatives_with_uncertainty(
             np.ones((9, 1)), dt=0.1, window=5, polynomial_degree=4
         )
+
+
+def test_irregular_timestamp_derivative_recovers_cubic_polynomial():
+    time = np.linspace(-1.0, 1.0, 101) ** 3
+    values = (time**3 + 2.0 * time**2 - time).reshape(-1, 1)
+    derivative, uncertainty = estimate_derivatives_with_uncertainty_at_times(
+        values, time, window=9, polynomial_degree=3
+    )
+    expected = 3.0 * time**2 + 4.0 * time - 1.0
+    assert np.max(np.abs(derivative[:, 0] - expected)) < 1e-8
+    assert np.all(np.isfinite(uncertainty))
