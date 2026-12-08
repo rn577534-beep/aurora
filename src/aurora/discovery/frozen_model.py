@@ -417,6 +417,7 @@ def evaluate_frozen_model_on_independent_data(
     config = model["discovery"]["search_configuration"]
     state_parts: list[np.ndarray] = []
     derivative_parts: list[np.ndarray] = []
+    rollout_trajectories: list[tuple[np.ndarray, np.ndarray]] = []
     for group_rows in groups.values():
         ordered = sorted(group_rows, key=lambda row: float(row[names[time_index]]))
         times = np.asarray(normalize_to_si(
@@ -440,11 +441,34 @@ def evaluate_frozen_model_on_independent_data(
         )
         state_parts.append(states)
         derivative_parts.append(derivatives)
+        rollout_trajectories.append((times, states))
 
     target_states = np.vstack(state_parts)
     observed_derivatives = np.vstack(derivative_parts)
     predicted_derivatives = evaluate_frozen_model(model, target_states)
     residual = predicted_derivatives - observed_derivatives
+
+    def vector_field(state: np.ndarray) -> np.ndarray:
+        return evaluate_frozen_model(model, state.reshape(1, -1))[0]
+
+    rollout_errors = []
+    for times, observed_states in rollout_trajectories:
+        predicted_states = np.empty_like(observed_states)
+        predicted_states[0] = observed_states[0]
+        for sample_index in range(1, len(times)):
+            step = float(times[sample_index] - times[sample_index - 1])
+            current = predicted_states[sample_index - 1]
+            k1 = vector_field(current)
+            k2 = vector_field(current + 0.5 * step * k1)
+            k3 = vector_field(current + 0.5 * step * k2)
+            k4 = vector_field(current + step * k3)
+            predicted_states[sample_index] = current + (step / 6.0) * (
+                k1 + 2 * k2 + 2 * k3 + k4
+            )
+        if not np.isfinite(predicted_states).all():
+            raise FloatingPointError("frozen model external RK4 rollout became non-finite")
+        rollout_errors.append(predicted_states[1:] - observed_states[1:])
+    rollout_residual = np.vstack(rollout_errors)
     return {
         "model_fingerprint": model["fingerprint"],
         "source_dataset_id": model["source"]["dataset_id"],
@@ -455,6 +479,8 @@ def evaluate_frozen_model_on_independent_data(
         "trajectories": len(groups),
         "rmse_by_state": np.sqrt(np.mean(np.square(residual), axis=0)).tolist(),
         "mae_by_state": np.mean(np.abs(residual), axis=0).tolist(),
+        "rollout_rmse": float(np.sqrt(np.mean(np.square(rollout_residual)))),
+        "rollout_mae": float(np.mean(np.abs(rollout_residual))),
         "independence_audit_status": audit.status,
         "independent_holdout_verified": bool(audit.safe_for_independent_holdout),
         "independence_warnings": list(audit.warnings),
