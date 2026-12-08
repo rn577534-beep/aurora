@@ -179,11 +179,52 @@ def audit_dataset_independence(
     target_integrity = verify_dataset_manifest(target_manifest, target_csv)
     if not source_integrity.verified or not target_integrity.verified:
         raise ValueError("both datasets must pass manifest integrity verification")
-    compatibility = compare_dataset_compatibility(source_manifest, target_manifest)
-    if not compatibility.compatible:
-        raise ValueError("independence audit requires semantically compatible datasets: " + "; ".join(compatibility.reasons))
-
     left, right = _load(source_manifest), _load(target_manifest)
+    left_roles, right_roles = left.get("column_roles"), right.get("column_roles")
+    time_series_pair = (
+        isinstance(left_roles, list) and isinstance(right_roles, list)
+        and "target" not in left_roles and "target" not in right_roles
+        and "feature" in left_roles and "feature" in right_roles
+    )
+    if time_series_pair:
+        # Vector-field datasets declare each state as a feature; they do not
+        # have the single supervised-learning target required by the generic
+        # compatibility checker. Compare their state schema directly instead.
+        def state_schema(payload: dict[str, object]) -> tuple[dict[str, str], str]:
+            names = payload.get("column_names")
+            units = payload.get("column_units")
+            roles = payload.get("column_roles")
+            quantities = payload.get("column_quantities")
+            phenomenon = payload.get("phenomenon")
+            if not all(isinstance(value, list) for value in (names, units, roles, quantities)):
+                raise ValueError("time-series independence audit requires semantic column metadata")
+            if not isinstance(phenomenon, str) or not phenomenon.strip():
+                raise ValueError("time-series manifests must declare phenomenon")
+            states = {
+                quantity: unit
+                for role, quantity, unit in zip(roles, quantities, units, strict=True)
+                if role == "feature"
+            }
+            if not states or len(states) != sum(role == "feature" for role in roles):
+                raise ValueError("time-series state quantities must be non-empty and unique")
+            return states, phenomenon
+
+        left_states, left_phenomenon = state_schema(left)
+        right_states, right_phenomenon = state_schema(right)
+        if left_phenomenon != right_phenomenon or set(left_states) != set(right_states):
+            raise ValueError("time-series datasets have incompatible phenomena or state quantities")
+        for quantity in left_states:
+            source_unit, target_unit = left_states[quantity], right_states[quantity]
+            if source_unit == target_unit:
+                continue
+            source_scale, target_scale = _UNIT_SCALE.get(source_unit), _UNIT_SCALE.get(target_unit)
+            if source_scale is None or target_scale is None or source_scale[0] != target_scale[0]:
+                raise ValueError(f"time-series state units are not safely comparable for {quantity!r}")
+    else:
+        compatibility = compare_dataset_compatibility(source_manifest, target_manifest)
+        if not compatibility.compatible:
+            raise ValueError("independence audit requires semantically compatible datasets: " + "; ".join(compatibility.reasons))
+
     reasons: list[str] = []
     warnings: list[str] = []
     shared_upstream = _shared(left, right, "upstream_source_ids")
