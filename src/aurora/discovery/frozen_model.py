@@ -350,7 +350,7 @@ def evaluate_frozen_model_on_independent_data(
     model = validate_frozen_model(payload)
     if independence_report.source_dataset_id != model["source"]["dataset_id"]:
         raise ValueError("independence audit source does not match frozen model dataset")
-    if independence_report.status not in {"independence_not_established", "no_declared_overlap_detected"}:
+    if independence_report.status not in {\n        "independence_not_established", "no_declared_overlap_detected", "dependent_or_overlapping"\n    }:
         raise ValueError("target dataset has an unknown or blocking independence-audit status")
     if independence_report.status == "dependent_or_overlapping" or independence_report.reasons:
         raise ValueError("target dataset has blocking provenance or sample-overlap findings")
