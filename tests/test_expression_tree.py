@@ -228,12 +228,12 @@ def test_coupled_expression_discovery_selects_shared_vector_field_support():
     train = rng.uniform(-1.0, 1.0, size=(240, 2))
     validation = rng.uniform(-0.9, 0.9, size=(120, 2))
     train_targets = np.column_stack((
-        -0.5 * train[:, 0] + 0.7 * train[:, 1],
-        0.3 * train[:, 0] - 0.2 * train[:, 1],
+        0.15 - 0.5 * train[:, 0] + 0.7 * train[:, 1],
+        -0.05 + 0.3 * train[:, 0] - 0.2 * train[:, 1],
     ))
     validation_targets = np.column_stack((
-        -0.5 * validation[:, 0] + 0.7 * validation[:, 1],
-        0.3 * validation[:, 0] - 0.2 * validation[:, 1],
+        0.15 - 0.5 * validation[:, 0] + 0.7 * validation[:, 1],
+        -0.05 + 0.3 * validation[:, 0] - 0.2 * validation[:, 1],
     ))
     length = Dimension.base("length")
     target_dimension = length / Dimension.base("time")
