@@ -201,7 +201,11 @@ def estimate_derivatives_with_uncertainty_at_times(
         start = min(max(index - half, 0), values.shape[0] - window)
         stop = start + window
         offsets = times[start:stop] - times[index]
-        design = np.vander(offsets, N=polynomial_degree + 1, increasing=True)
+        time_scale = float(np.max(np.abs(offsets)))
+        if not np.isfinite(time_scale) or time_scale <= 0:
+            raise ValueError("local timestamp window has zero or invalid span")
+        normalized_offsets = offsets / time_scale
+        design = np.vander(normalized_offsets, N=polynomial_degree + 1, increasing=True)
         observations = values[start:stop]
         coefficients, _, rank, _ = np.linalg.lstsq(design, observations, rcond=None)
         if rank != polynomial_degree + 1:
@@ -209,8 +213,8 @@ def estimate_derivatives_with_uncertainty_at_times(
         residual = observations - design @ coefficients
         degrees_of_freedom = window - (polynomial_degree + 1)
         residual_variance = np.sum(residual**2, axis=0) / degrees_of_freedom
-        covariance_factor = np.linalg.inv(design.T @ design)[1, 1]
-        derivatives[index] = coefficients[1]
+        covariance_factor = np.linalg.inv(design.T @ design)[1, 1] / (time_scale**2)
+        derivatives[index] = coefficients[1] / time_scale
         standard_errors[index] = np.sqrt(
             np.maximum(0.0, residual_variance * covariance_factor)
         )
