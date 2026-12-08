@@ -1,8 +1,9 @@
 """Bounded generation of competing frozen candidates from one source dataset."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any
 
 from aurora.discovery.frozen_model import freeze_timeseries_report
 from aurora.discovery.timeseries import run_timeseries_ode_discovery
