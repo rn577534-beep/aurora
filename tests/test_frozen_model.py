@@ -143,6 +143,7 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     assert result["observations"] > 0
     assert result["trajectories"] == 9
     assert np.isfinite(result["rmse_by_state"]).all()
+    assert np.isfinite([result["rollout_rmse"], result["rollout_mae"]]).all()
 
 
 def test_frozen_model_external_evaluation_rejects_overlap(tmp_path):
