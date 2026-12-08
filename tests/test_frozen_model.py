@@ -136,6 +136,8 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     )
     assert result["refitted"] is False
     assert result["target_dataset_id"] == "shifted-dataset"
+    assert len(result["target_manifest_sha256"]) == 64
+    assert len(result["target_data_sha256"]) == 64
     assert result["independent_holdout_verified"] is False
     assert result["independence_audit_status"] == "independence_not_established"
     assert result["observations"] > 0
