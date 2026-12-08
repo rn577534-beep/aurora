@@ -17,6 +17,7 @@ from aurora.discovery.frozen_model import (
 )
 from aurora.discovery.timeseries import run_timeseries_ode_discovery
 
+
 def _discovered_model(tmp_path):
     path = tmp_path / "decay.csv"
     rows = []
