@@ -293,8 +293,8 @@ def run_timeseries_ode_discovery(
         residual = test_derivatives[:, state_index] - test_prediction
         test_weights = uncertainty_weights(test_uncertainty[:, state_index])
         coefficient_dimensions = tuple(
-            repr((derivative_dimensions[state_index] / feature_dimension).exponents)
-            for feature_dimension in selected.feature_dimensions
+            repr(dimension.exponents)
+            for dimension in selected.coefficient_dimensions[state_index]
         )
         results.append(StateEquationResult(
             state_quantity=quantity,
