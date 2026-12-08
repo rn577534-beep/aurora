@@ -27,9 +27,10 @@ def _discovered_model(tmp_path):
                 "trajectory": f"traj-{trajectory}",
                 "time": f"{time:.12g}",
                 "state": f"{initial * np.exp(-0.4 * time):.16g}",
+                "state_sigma": f"{0.02 * initial * np.exp(-0.4 * time):.16g}",
             })
     with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state", "state_sigma"])
         writer.writeheader()
         writer.writerows(rows)
     manifest = {
@@ -39,10 +40,12 @@ def _discovered_model(tmp_path):
         "retrieved_at_utc": "2026-12-08T00:00:00Z",
         "csv_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "row_count": len(rows),
-        "column_names": ["trajectory", "time", "state"],
-        "column_units": ["1", "s", "1"],
-        "column_roles": ["group", "time", "feature"],
-        "column_quantities": ["trajectory_id", "time", "dimensionless_state"],
+        "column_names": ["trajectory", "time", "state", "state_sigma"],
+        "column_units": ["1", "s", "1", "1"],
+        "column_roles": ["group", "time", "feature", "metadata"],
+        "column_quantities": ["trajectory_id", "time", "dimensionless_state", "dimensionless_state_sigma"],
+        "measurement_uncertainty_columns": {"dimensionless_state": "state_sigma"},
+        "measurement_uncertainty_kind": "standard_deviation",
         "phenomenon": "synthetic software fixture",
         "experimental_unit": "synthetic trajectory",
     }
@@ -144,6 +147,10 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     assert result["trajectories"] == 9
     assert np.isfinite(result["rmse_by_state"]).all()
     assert np.isfinite([result["rollout_rmse"], result["rollout_mae"]]).all()
+    assert result["measurement_uncertainty_kind"] == "standard_deviation"
+    assert np.isfinite(result["measurement_standardized_rollout_rmse_by_state"]["dimensionless_state"])
+    assert 0.0 <= result["measurement_95pct_coverage_by_state"]["dimensionless_state"] <= 1.0
+    assert result["model_uncertainty_estimated"] is False
 
 
 def test_frozen_model_external_evaluation_rejects_overlap(tmp_path):
