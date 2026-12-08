@@ -171,7 +171,7 @@ def search_equation_candidates(
     elif time_dimension is not None:
         raise ValueError("time_dimension requires state_dimensions")
 
-    def term_dimension(term: FeatureTerm) -> Dimension:
+    def term_dimension(term: FeatureTerm) -> Dimension | None:
         if term.kind == "constant":
             return Dimension.dimensionless()
         if term.kind == "polynomial":
@@ -183,9 +183,7 @@ def search_equation_candidates(
         for index in term.indices:
             argument = argument * state_dimensions[state_names[index]]
         if argument != Dimension.dimensionless():
-            raise ValueError(
-                f"{term.kind} argument must be dimensionless; got {argument.exponents}"
-            )
+            return None
         return Dimension.dimensionless()
 
     candidates: list[EquationCandidate] = []
@@ -199,7 +197,7 @@ def search_equation_candidates(
             term for term in library
             if state_dimensions is None
             or term.kind in {"constant", "polynomial"}
-            or term_dimension(term) == Dimension.dimensionless()
+            or term_dimension(term) is not None
         )
         design = evaluate_features(states, allowed_terms)
         norms = np.linalg.norm(design, axis=0)
