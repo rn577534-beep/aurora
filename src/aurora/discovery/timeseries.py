@@ -39,6 +39,8 @@ class TimeSeriesDiscoveryReport:
     manifest_sha256: str
     data_sha256: str
     split_sha256: str
+    split_seed: int
+    search_configuration: tuple[tuple[str, int], ...]
     time_quantity: str
     time_unit: str
     state_quantities: tuple[str, ...]
@@ -378,6 +380,8 @@ def run_timeseries_ode_discovery(
         manifest_sha256=split.manifest_sha256,
         data_sha256=integrity.actual_sha256,
         split_sha256=split_hash,
+        split_seed=seed,
+        search_configuration=(\n            ("window", window), ("polynomial_degree", polynomial_degree),\n            ("max_candidates", max_candidates), ("max_depth", max_depth),\n            ("max_nodes", max_nodes),\n        ),
         time_quantity=time_quantity,
         time_unit=time_unit,
         state_quantities=state_quantities,
