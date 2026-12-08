@@ -43,7 +43,7 @@ _BASE.update({
     "lm": _J,
     "lx": _J / (_L ** 2),
 })
-_TOKEN = re.compile(r"([A-Za-z]+|1)(?:\\^?(-?\\d+))?")
+_TOKEN = re.compile(r"([A-Za-z]+|1)(?:[\\^](-?[0-9]+))?")
 
 
 def parse_unit_dimension(unit: str) -> Dimension:
