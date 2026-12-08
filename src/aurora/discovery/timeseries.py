@@ -161,6 +161,9 @@ def run_timeseries_ode_discovery(
         Dimension.base("time"): "s",
         Dimension.base("mass"): "kg",
         Dimension.base("current"): "A",
+        Dimension.base("temperature"): "K",
+        Dimension.base("amount"): "mol",
+        Dimension.base("luminosity"): "cd",
         Dimension.base("length") / Dimension.base("time"): "m/s",
         Dimension.dimensionless() / Dimension.base("time"): "Hz",
         Dimension.base("mass") * (Dimension.base("length") ** 2)
