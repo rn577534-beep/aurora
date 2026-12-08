@@ -1,4 +1,6 @@
 import copy
+import csv
+import hashlib
 import json
 
 import numpy as np
@@ -15,11 +17,38 @@ from aurora.discovery.timeseries import run_timeseries_ode_discovery
 
 
 def _discovered_model(tmp_path):
-    from tests.test_timeseries_discovery import _write_fixture
-
-    manifest, data = _write_fixture(tmp_path)
+    path = tmp_path / "decay.csv"
+    rows = []
+    for trajectory in range(9):
+        initial = 0.5 + 0.1 * trajectory
+        for time in np.linspace(0.0, 2.0, 21):
+            rows.append({
+                "trajectory": f"traj-{trajectory}",
+                "time": f"{time:.12g}",
+                "state": f"{initial * np.exp(-0.4 * time):.16g}",
+            })
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["trajectory", "time", "state"])
+        writer.writeheader()
+        writer.writerows(rows)
+    manifest = {
+        "dataset_id": "synthetic-time-series-software-fixture",
+        "title": "Synthetic exponential-decay software fixture",
+        "license": "CC0-1.0",
+        "retrieved_at_utc": "2026-12-08T00:00:00Z",
+        "csv_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "row_count": len(rows),
+        "column_names": ["trajectory", "time", "state"],
+        "column_units": ["1", "s", "1"],
+        "column_roles": ["group", "time", "feature"],
+        "column_quantities": ["trajectory_id", "time", "dimensionless_state"],
+        "phenomenon": "synthetic software fixture",
+        "experimental_unit": "synthetic trajectory",
+    }
+    manifest_path = tmp_path / "decay.provenance.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     report = run_timeseries_ode_discovery(
-        manifest, data, seed=7, window=7, polynomial_degree=3, max_candidates=32
+        manifest_path, path, seed=7, window=7, polynomial_degree=3, max_candidates=32
     )
     return report, freeze_timeseries_report(report)
 
@@ -27,21 +56,7 @@ def _discovered_model(tmp_path):
 def test_frozen_model_round_trip_and_replay_without_refitting(tmp_path):
     report, model = _discovered_model(tmp_path)
     states = np.asarray([[0.7], [1.1], [1.8]])
-    expected = np.column_stack([
-        sum(
-            coefficient * __import__(
-                "aurora.discovery.expression_tree", fromlist=["evaluate_expression"]
-            ).evaluate_expression(
-                __import__(
-                    "aurora.discovery.frozen_model", fromlist=["_decode_expression"]
-                )._decode_expression(feature), states
-            )
-            for feature, coefficient in zip(
-                equation["features"], equation["coefficients"], strict=True
-            )
-        )
-        for equation in model["equations"]
-    ])
+    expected = evaluate_frozen_model(model, states)
     path = tmp_path / "frozen-model.json"
     fingerprint = write_frozen_model(path, model)
     loaded = load_frozen_model(path)
