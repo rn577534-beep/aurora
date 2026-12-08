@@ -15,6 +15,7 @@ from aurora.discovery.frozen_model import (
     write_frozen_model,
 )
 from aurora.discovery.model_competition import compare_frozen_model_family
+from aurora.discovery.candidate_generation import generate_frozen_model_candidates
 from aurora.discovery.timeseries import run_timeseries_ode_discovery
 
 
@@ -241,4 +242,36 @@ def test_frozen_model_competition_requires_distinct_candidates(tmp_path):
             source_manifest, source_csv,
             validation_manifest, validation_csv,
             audit_manifest, audit_csv,
+        )
+
+
+def test_candidate_generation_keeps_source_and_split_fixed(tmp_path):
+    manifest_path, csv_path = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    _discovered_model(tmp_path)
+    candidates = generate_frozen_model_candidates(
+        manifest_path,
+        csv_path,
+        seed=7,
+        window=7,
+        polynomial_degree=3,
+        configurations=[
+            {"max_candidates": 16, "max_depth": 2, "max_nodes": 4},
+            {"max_candidates": 32, "max_depth": 2, "max_nodes": 4},
+        ],
+    )
+    assert len(candidates) == 2
+    assert len({item["fingerprint"] for item in candidates}) == 2
+    assert len({item["source"]["manifest_sha256"] for item in candidates}) == 1
+    assert len({item["source"]["data_sha256"] for item in candidates}) == 1
+    assert len({item["source"]["split_sha256"] for item in candidates}) == 1
+
+
+def test_candidate_generation_rejects_single_configuration(tmp_path):
+    manifest_path, csv_path = tmp_path / "decay.provenance.json", tmp_path / "decay.csv"
+    _discovered_model(tmp_path)
+    with pytest.raises(ValueError, match="at least two"):
+        generate_frozen_model_candidates(
+            manifest_path,
+            csv_path,
+            configurations=[{"max_candidates": 16, "max_depth": 2, "max_nodes": 4}],
         )
