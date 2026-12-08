@@ -156,6 +156,9 @@ def test_frozen_model_audits_and_scores_new_dataset_without_refitting(tmp_path):
     assert result["observations"] > 0
     assert result["trajectories"] == 9
     assert np.isfinite(result["rmse_by_state"]).all()
+    assert np.isfinite(result["normalized_derivative_rmse_by_state"]).all()
+    assert np.isfinite(result["normalized_rollout_rmse_by_state"]).all()
+    assert np.isfinite(result["rollout_rmse_by_state"]).all()
     assert np.isfinite([result["rollout_rmse"], result["rollout_mae"]]).all()
     assert result["measurement_uncertainty_kind"] == "standard_deviation"
     assert np.isfinite(result["measurement_standardized_rollout_rmse_by_state"]["dimensionless_state"])
