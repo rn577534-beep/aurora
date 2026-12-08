@@ -11,6 +11,7 @@ import numpy as np
 
 from aurora.datasets.manifest import verify_dataset_manifest
 from aurora.datasets.splitting import split_rows_by_provenance
+from aurora.constraints.dimensions import Dimension
 from aurora.units import get_unit, normalize_to_si
 from aurora.discovery.expression_tree import (
     ExpressionBasisFit, discover_expression_basis, evaluate_expression,
