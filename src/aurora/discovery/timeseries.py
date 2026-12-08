@@ -158,10 +158,19 @@ def run_timeseries_ode_discovery(
         Dimension.base("current"): "A",
         Dimension.base("length") / Dimension.base("time"): "m/s",
         Dimension.dimensionless() / Dimension.base("time"): "Hz",
+        Dimension.base("mass") * (Dimension.base("length") ** 2)
+        / (Dimension.base("time") ** 3) / Dimension.base("current"): "V",
+        Dimension.base("mass") * Dimension.base("length")
+        / (Dimension.base("time") ** 3) / Dimension.base("current"): "V/m",
+        Dimension.base("mass") * (Dimension.base("length") ** 2)
+        / (Dimension.base("time") ** 2): "J",
+        Dimension.base("mass") * (Dimension.base("length") ** 2)
+        / (Dimension.base("time") ** 3): "W",
     }
-    state_units = tuple(coherent_units.get(dimension, unit) for dimension, unit in zip(
-        state_dimensions, declared_state_units, strict=True
-    ))
+    state_units = tuple(
+        "rad" if unit in {"deg", "rad"} else coherent_units.get(dimension, unit)
+        for dimension, unit in zip(state_dimensions, declared_state_units, strict=True)
+    )
     derivative_dimensions = tuple(dimension / time_dimension for dimension in state_dimensions)
     if len(set(state_quantities)) != len(state_quantities):
         raise ValueError("state quantities must be unique")
