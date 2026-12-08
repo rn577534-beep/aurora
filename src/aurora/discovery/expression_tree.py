@@ -615,14 +615,13 @@ def discover_coupled_expression_basis(
     # A common evolved candidate pool is seeded independently by each output.
     from aurora.discovery.expression_evolution import evolve_expression_trees
 
-    candidate_map: dict[str, Expression] = {
-        Expression("constant", value=1.0).canonical(): Expression("constant", value=1.0),
-        **{
+    constant = Expression("constant", value=1.0)
+    candidate_map: dict[str, Expression] = {constant.canonical(): constant}
+    candidate_map.update({
         tree.canonical(): tree for tree in generate_expression_trees(
             train_states.shape[1], max_depth=max_depth, max_nodes=max_nodes
         )
-        },
-    }
+    })
     for output_index in range(train_targets.shape[1]):
         evolved = evolve_expression_trees(
             train_states,
